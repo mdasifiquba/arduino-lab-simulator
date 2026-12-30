@@ -1,15 +1,24 @@
 #!/usr/bin/env python3
 """
-MCP (Model Context Protocol) stdio server for the Arduino Lab Simulator Android app.
-Talks to the app's built-in local bridge on http://127.0.0.1:18432 (zero third-party dependencies).
+Universal MCP (Model Context Protocol) server for the Arduino Lab Simulator Android app.
+Supports both:
+  1) stdio mode (default) — Claude Desktop, Cursor, Gemini CLI, Codex, VS Code, Antigravity
+  2) Streamable HTTP JSON-RPC mode (--http --port 8765) — Remote / web / cross-device AI models
+
+Talks to the app's loopback HTTP bridge on http://127.0.0.1:18432 (or ARDUINO_BRIDGE_URL / --bridge)
+using only Python 3's standard library (zero pip dependencies).
 """
 
+import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hmac
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
 
-BRIDGE_URL = "http://127.0.0.1:18432"
+BRIDGE_URL = os.environ.get("ARDUINO_BRIDGE_URL", "http://127.0.0.1:18432").rstrip("/")
 
 TOOLS = [
     {
@@ -228,7 +237,49 @@ def handle_tool_call(name: str, args: dict) -> dict:
     return {"ok": False, "error": f"Unknown tool: {name}"}
 
 
-def main() -> None:
+def process_jsonrpc(req: dict) -> dict | None:
+    req_id = req.get("id")
+    method = req.get("method", "")
+
+    if method == "initialize":
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "arduino-lab-simulator-mcp", "version": "1.1.0"},
+            },
+        }
+    if method in ("notifications/initialized", "notifications/cancelled"):
+        return None
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {}}
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
+    if method == "tools/call":
+        params = req.get("params", {})
+        tool_name = params.get("name", "")
+        tool_args = params.get("arguments") or {}
+        res = handle_tool_call(tool_name, tool_args)
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "content": [{"type": "text", "text": json.dumps(res, indent=2)}],
+                "isError": not res.get("ok", True),
+            },
+        }
+    if req_id is None:
+        return None
+    return {
+        "jsonrpc": "2.0",
+        "id": req_id,
+        "error": {"code": -32601, "message": f"Method not found: {method}"},
+    }
+
+
+def run_stdio() -> None:
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -238,47 +289,91 @@ def main() -> None:
         except json.JSONDecodeError:
             continue
 
-        req_id = req.get("id")
-        method = req.get("method", "")
+        resp = process_jsonrpc(req)
+        if resp is not None:
+            sys.stdout.write(json.dumps(resp) + "\n")
+            sys.stdout.flush()
 
-        if method == "initialize":
-            resp = {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "arduino-lab-simulator-mcp", "version": "1.0.0"},
-                },
-            }
-        elif method == "notifications/initialized":
-            continue
-        elif method == "tools/list":
-            resp = {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
-        elif method == "tools/call":
-            params = req.get("params", {})
-            tool_name = params.get("name", "")
-            tool_args = params.get("arguments") or {}
-            res = handle_tool_call(tool_name, tool_args)
-            resp = {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {
-                    "content": [{"type": "text", "text": json.dumps(res, indent=2)}],
-                    "isError": not res.get("ok", True),
-                },
-            }
-        elif req_id is None:
-            continue
-        else:
-            resp = {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "error": {"code": -32601, "message": f"Method not found: {method}"},
-            }
 
-        sys.stdout.write(json.dumps(resp) + "\n")
-        sys.stdout.flush()
+def run_http(host: str, port: int, token: str | None) -> None:
+    class McpHttpHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args) -> None:
+            sys.stderr.write(f"[MCP HTTP] {format % args}\n")
+
+        def _send_json(self, status: int, obj: dict | None) -> None:
+            body = b"" if obj is None else json.dumps(obj).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if body:
+                self.wfile.write(body)
+
+        def _authorized(self) -> bool:
+            if not token:
+                return True
+            auth = self.headers.get("Authorization", "")
+            expected = f"Bearer {token}"
+            return hmac.compare_digest(auth, expected)
+
+        def do_OPTIONS(self) -> None:
+            self._send_json(204, None)
+
+        def do_GET(self) -> None:
+            if self.path == "/health":
+                self._send_json(200, {"ok": True, "server": "arduino-lab-simulator-mcp", "bridge": BRIDGE_URL})
+                return
+            self._send_json(404, {"ok": False, "error": "POST JSON-RPC requests to /mcp"})
+
+        def do_POST(self) -> None:
+            if not self._authorized():
+                self._send_json(401, {"ok": False, "error": "Unauthorized"})
+                return
+            if self.path not in ("/mcp", "/"):
+                self._send_json(404, {"ok": False, "error": "Use /mcp"})
+                return
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            try:
+                req = json.loads(raw.decode("utf-8"))
+            except json.JSONDecodeError:
+                self._send_json(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}})
+                return
+
+            if isinstance(req, list):
+                replies = [r for r in (process_jsonrpc(item) for item in req) if r is not None]
+                self._send_json(200 if replies else 202, replies if replies else None)
+                return
+
+            resp = process_jsonrpc(req)
+            if resp is None:
+                self._send_json(202, None)
+            else:
+                self._send_json(200, resp)
+
+    server = ThreadingHTTPServer((host, port), McpHttpHandler)
+    sys.stderr.write(f"Arduino Lab Simulator MCP HTTP listening on http://{host}:{port}/mcp -> {BRIDGE_URL}\n")
+    server.serve_forever()
+
+
+def main() -> None:
+    global BRIDGE_URL
+    parser = argparse.ArgumentParser(description="Arduino Lab Simulator Universal MCP Server")
+    parser.add_argument("--bridge", default=BRIDGE_URL, help="Simulator HTTP bridge URL (default: http://127.0.0.1:18432)")
+    parser.add_argument("--http", action="store_true", help="Run Streamable HTTP JSON-RPC server on /mcp instead of stdio")
+    parser.add_argument("--host", default="127.0.0.1", help="HTTP bind host (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8765, help="HTTP port (default: 8765)")
+    parser.add_argument("--token", default=os.environ.get("MCP_AUTH_TOKEN"), help="Optional Bearer auth token for --http mode")
+    args = parser.parse_args()
+
+    BRIDGE_URL = args.bridge.rstrip("/")
+    if args.http:
+        run_http(args.host, args.port, args.token)
+    else:
+        run_stdio()
 
 
 if __name__ == "__main__":
