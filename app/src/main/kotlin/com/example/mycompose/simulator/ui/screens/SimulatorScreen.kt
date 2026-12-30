@@ -4,6 +4,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -675,6 +676,31 @@ fun SimulatorScreen(
         }
         onDispose {
             stopSimulation()
+        }
+    }
+
+    BackHandler {
+        when {
+            showMoreMenu -> showMoreMenu = false
+            showAddPicker -> showAddPicker = false
+            showIoTDialog -> showIoTDialog = false
+            showLabPanel -> showLabPanel = false
+            inspectedDisplayId != null -> inspectedDisplayId = null
+            infoPartId != null -> infoPartId = null
+            showLeaveDialog -> showLeaveDialog = false
+            wireMode -> {
+                wireMode = false
+                pendingPin = null
+            }
+            activeTab != SimMainTab.SIMULATION -> activeTab = SimMainTab.SIMULATION
+            else -> {
+                onSaveChanges?.invoke(diagram, sketchCode)
+                if (runState != SimRunState.STOPPED) {
+                    showLeaveDialog = true
+                } else {
+                    onBack()
+                }
+            }
         }
     }
 

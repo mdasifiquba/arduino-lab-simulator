@@ -1,6 +1,7 @@
 package com.example.mycompose.simulator
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -23,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mycompose.simulator.data.CurriculumRepository
@@ -95,6 +97,8 @@ private sealed interface AppRoute {
 private fun ArduinoLabApp(store: UserProgressStore) {
     var route by remember { mutableStateOf<AppRoute>(AppRoute.Splash) }
     var bottomTab by remember { mutableStateOf(BottomNavDest.CONTENTS) }
+    var lastBackPressMs by remember { mutableStateOf(0L) }
+    val ctx = LocalContext.current
 
     var completedIds by remember { mutableStateOf(store.getCompletedIds()) }
     var favoriteIds by remember { mutableStateOf(store.getFavoriteIds()) }
@@ -198,10 +202,23 @@ private fun ArduinoLabApp(store: UserProgressStore) {
         }
     }
 
-    BackHandler(enabled = route !is AppRoute.Home && route !is AppRoute.Splash) {
+    BackHandler(enabled = route !is AppRoute.Splash) {
         when (val r = route) {
             is AppRoute.Detail -> route = AppRoute.Home
             is AppRoute.Simulator -> route = r.returnTo
+            is AppRoute.Home -> {
+                if (bottomTab != BottomNavDest.CONTENTS) {
+                    bottomTab = BottomNavDest.CONTENTS
+                } else {
+                    val now = System.currentTimeMillis()
+                    if (now - lastBackPressMs < 2000L) {
+                        (ctx as? ComponentActivity)?.finish()
+                    } else {
+                        lastBackPressMs = now
+                        Toast.makeText(ctx, "Press Back again to exit", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
             else -> {}
         }
     }
