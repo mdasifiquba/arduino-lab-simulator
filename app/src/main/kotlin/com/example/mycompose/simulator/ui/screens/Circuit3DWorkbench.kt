@@ -96,26 +96,33 @@ internal fun DrawScope.renderCircuit3DWorkbench(
         }
     }
 
-    // 1. ESD Anti-Static Electronics Lab Mat + Grid
+    // 1. High-Contrast Light Pearl-Silver ESD Electronics Lab Workbench Mat (makes Black & all colored wires pop!)
     val matHalfW = ((maxX - minX) * worldScale * 0.5f + 0.34f).coerceAtLeast(1.15f)
     val matHalfH = ((maxY - minY) * worldScale * 0.5f + 0.28f).coerceAtLeast(0.88f)
     val matQuads = mutableListOf<SceneQuad>()
+    // Outer Warm Light Wood Desk Bevel
     addLitBox(
-        matQuads, Vec3(0f, 0f, -0.015f), Vec3(matHalfW, matHalfH, 0.015f), 0f,
-        Color(0xFF0F2438), Color(0xFF091422), Color(0xFF132C44),
-        camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0x7738BDF8), applyLighting = false, depthBias = 6f
+        matQuads, Vec3(0f, 0f, -0.042f), Vec3(matHalfW + 0.14f, matHalfH + 0.12f, 0.024f), 0f,
+        Color(0xFFD6C5B3), Color(0xFF9E8772), Color(0xFFBBA690),
+        camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0x88785A3C), applyLighting = false, depthBias = 7f
+    )
+    // Light Pearl-Silver Anti-Static Mat Surface
+    addLitBox(
+        matQuads, Vec3(0f, 0f, -0.014f), Vec3(matHalfW, matHalfH, 0.014f), 0f,
+        Color(0xFFEAF0F6), Color(0xFF94A3B8), Color(0xFFCBD5E1),
+        camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0x99475569), applyLighting = false, depthBias = 6f
     )
     matQuads.forEach { drawSceneQuad(it) }
 
     val gridX = 8
     for (i in -gridX..gridX) {
         val gx = (i.toFloat() / gridX) * matHalfW
-        drawLine3D(Vec3(gx, -matHalfH, 0.002f), Vec3(gx, +matHalfH, 0.002f), Color(0x2438BDF8), 1f, camTarget, w, h, yawDeg, pitchDeg, camDist)
+        drawLine3D(Vec3(gx, -matHalfH, 0.002f), Vec3(gx, +matHalfH, 0.002f), Color(0x3864748B), 1f, camTarget, w, h, yawDeg, pitchDeg, camDist)
     }
     val gridY = 6
     for (j in -gridY..gridY) {
         val gy = (j.toFloat() / gridY) * matHalfH
-        drawLine3D(Vec3(-matHalfW, gy, 0.002f), Vec3(+matHalfW, gy, 0.002f), Color(0x2438BDF8), 1f, camTarget, w, h, yawDeg, pitchDeg, camDist)
+        drawLine3D(Vec3(-matHalfW, gy, 0.002f), Vec3(+matHalfW, gy, 0.002f), Color(0x3864748B), 1f, camTarget, w, h, yawDeg, pitchDeg, camDist)
     }
 
     // 2. Collect all 3D Component Solids + Remember Live Glow/Overlay Anchors
@@ -141,10 +148,10 @@ internal fun DrawScope.renderCircuit3DWorkbench(
             lz
         )
 
-        // Subtle component drop shadow
+        // Subtle soft contact drop shadow on bright ESD mat
         addLitBox(
             sceneQuads, Vec3(wx, wy, 0.003f), Vec3(hx * 1.04f, hy * 1.04f, 0.002f), rot,
-            Color(0x66000000), Color(0x66000000), Color(0x66000000),
+            Color(0x360F172A), Color(0x360F172A), Color(0x360F172A),
             camTarget, w, h, yawDeg, pitchDeg, camDist, edgeColor = null, applyLighting = false, depthBias = 0.25f
         )
 
@@ -459,6 +466,7 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                             typeface = android.graphics.Typeface.DEFAULT_BOLD
                             color = if (isCloseAlert) android.graphics.Color.rgb(252, 165, 165) else android.graphics.Color.rgb(253, 224, 71)
                             textSize = 14f
+                            setShadowLayer(5f, 0f, 1.5f, android.graphics.Color.BLACK)
                         }
                         drawContext.canvas.nativeCanvas.drawText("OBJ ${inp.distanceCm.roundToInt()}cm", tLbl.pt.x, tLbl.pt.y, tPaint)
                     }
@@ -603,6 +611,7 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                             typeface = android.graphics.Typeface.DEFAULT_BOLD
                             color = android.graphics.Color.rgb(56, 189, 248)
                             textSize = 14f
+                            setShadowLayer(5f, 0f, 1.5f, android.graphics.Color.BLACK)
                         }
                         drawContext.canvas.nativeCanvas.drawText("WATER ${(waterFrac * 100).roundToInt()}%", wLbl.pt.x, wLbl.pt.y, p)
                     }
@@ -636,6 +645,7 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                             typeface = android.graphics.Typeface.DEFAULT_BOLD
                             color = if (moist > 0.45f) android.graphics.Color.rgb(52, 211, 153) else android.graphics.Color.rgb(251, 191, 36)
                             textSize = 14f
+                            setShadowLayer(5f, 0f, 1.5f, android.graphics.Color.BLACK)
                         }
                         drawContext.canvas.nativeCanvas.drawText("SOIL ${(moist * 100).roundToInt()}%", sLbl.pt.x, sLbl.pt.y, p)
                     }
@@ -671,6 +681,7 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                             typeface = android.graphics.Typeface.DEFAULT_BOLD
                             color = android.graphics.Color.rgb(253, 224, 71)
                             textSize = 13f
+                            setShadowLayer(5f, 0f, 1.5f, android.graphics.Color.BLACK)
                         }
                         drawContext.canvas.nativeCanvas.drawText("LIGHT ${(lux * 100).roundToInt()}%", bulbPt.pt.x, bulbPt.pt.y - 22f, lPaint)
                     }
@@ -702,6 +713,7 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                             typeface = android.graphics.Typeface.DEFAULT_BOLD
                             color = if (inp.motionDetected) android.graphics.Color.rgb(74, 222, 128) else android.graphics.Color.rgb(148, 163, 184)
                             textSize = 13f
+                            setShadowLayer(5f, 0f, 1.5f, android.graphics.Color.BLACK)
                         }
                         drawContext.canvas.nativeCanvas.drawText(if (inp.motionDetected) "MOTION!" else "IDLE", pPt.pt.x, pPt.pt.y - 8f, mPaint)
                     }
@@ -737,6 +749,7 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                             typeface = android.graphics.Typeface.DEFAULT_BOLD
                             color = android.graphics.Color.rgb(251, 146, 60)
                             textSize = 13f
+                            setShadowLayer(5f, 0f, 1.5f, android.graphics.Color.BLACK)
                         }
                         drawContext.canvas.nativeCanvas.drawText("FLAME ${(fire * 100).roundToInt()}%", wickPt.pt.x, wickPt.pt.y - 44f, fPaint)
                     }
@@ -766,6 +779,7 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                             typeface = android.graphics.Typeface.DEFAULT_BOLD
                             color = android.graphics.Color.rgb(226, 232, 240)
                             textSize = 13f
+                            setShadowLayer(5f, 0f, 1.5f, android.graphics.Color.BLACK)
                         }
                         drawContext.canvas.nativeCanvas.drawText("GAS ${(gas * 100).roundToInt()}%", gBase.pt.x, gBase.pt.y - 54f, gPaint)
                     }
@@ -790,6 +804,7 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                             typeface = android.graphics.Typeface.DEFAULT_BOLD
                             color = android.graphics.Color.WHITE
                             textSize = 13f
+                            setShadowLayer(5f, 0f, 1.5f, android.graphics.Color.BLACK)
                         }
                         drawContext.canvas.nativeCanvas.drawText(if (near) "N|S NEAR" else "N|S FAR", mPt.pt.x, mPt.pt.y, mPaint)
                     }
@@ -816,6 +831,7 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                             typeface = android.graphics.Typeface.DEFAULT_BOLD
                             color = android.graphics.Color.WHITE
                             textSize = 13f
+                            setShadowLayer(5f, 0f, 1.5f, android.graphics.Color.BLACK)
                         }
                         drawContext.canvas.nativeCanvas.drawText("${inp.tempC.roundToInt()}°C", tPt.pt.x, tPt.pt.y, tPaint)
                     }
@@ -897,10 +913,12 @@ internal fun DrawScope.renderCircuit3DWorkbench(
             }
         }
         if (started) {
-            drawPath(wirePath, Color(0x66000000), style = Stroke(width = 5.4f, cap = StrokeCap.Round))
-            drawPath(wirePath, wireCol, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
-            startBoot?.let { drawCircle(Color(0xFF0F172A), 4.2f, it.pt) }
-            endBoot?.let { drawCircle(Color(0xFF0F172A), 4.2f, it.pt) }
+            val isBlackWire = wConn.colorName.equals("black", ignoreCase = true)
+            val wireHalo = if (isBlackWire) Color(0xCCF8FAFC) else Color(0xAA0F172A)
+            drawPath(wirePath, wireHalo, style = Stroke(width = 6.2f, cap = StrokeCap.Round))
+            drawPath(wirePath, wireCol, style = Stroke(width = 3.8f, cap = StrokeCap.Round))
+            startBoot?.let { drawCircle(Color(0xFF0F172A), 4.4f, it.pt) }
+            endBoot?.let { drawCircle(Color(0xFF0F172A), 4.4f, it.pt) }
         }
     }
 

@@ -848,10 +848,14 @@ fun MotionTestArena(
                 }
 
                 if (is3DView) {
-                    // 1. Sky-to-Horizon Atmospheric Gradient Backdrop
+                    // 1. Sky-to-Horizon / Studio Backdrop
                     drawRect(
                         brush = Brush.verticalGradient(
-                            colors = listOf(Color(0xFF081426), Color(0xFF173052), Color(0xFF0B1324))
+                            colors = if (mode == ArenaVehicleMode.BENCH) {
+                                listOf(Color(0xFF1E293B), Color(0xFF334155), Color(0xFF475569))
+                            } else {
+                                listOf(Color(0xFF081426), Color(0xFF173052), Color(0xFF0B1324))
+                            }
                         )
                     )
 
@@ -936,7 +940,7 @@ fun MotionTestArena(
                                 drawLine3D(Vec3(0f, a - 0.25f, 0.01f), Vec3(0f, a + 0.25f, 0.01f), Color(0xFFF8FAFC), 2f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
                             }
                         }
-                    } else {
+                    } else if (mode != ArenaVehicleMode.BENCH) {
                         // Clean Pneumatic / Robotics Lab Workbench Floor
                         val benchQuads = mutableListOf<SceneQuad>()
                         addLitQuad(
