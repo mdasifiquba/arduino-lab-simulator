@@ -539,7 +539,20 @@ fun SimulatorScreen(
             override fun addComponent(typeName: String, id: String?, x: Float, y: Float): String = onUiThread {
                 val type = ComponentType.entries.find { it.name.equals(typeName, ignoreCase = true) }
                     ?: return@onUiThread "Unknown type $typeName"
-                val partId = id?.ifBlank { null } ?: "${type.name.lowercase().take(6)}_${diagram.parts.size + 1}"
+                val requestedId = id?.ifBlank { null }
+                val existingIds = diagram.parts.map { it.id }.toSet()
+                val partId = if (requestedId != null && requestedId !in existingIds) {
+                    requestedId
+                } else {
+                    val prefix = requestedId ?: type.name.lowercase().take(6)
+                    var n = diagram.parts.size + 1
+                    var candidate = "${prefix}_$n"
+                    while (candidate in existingIds) {
+                        n++
+                        candidate = "${prefix}_$n"
+                    }
+                    candidate
+                }
                 val next = diagram.copy(parts = diagram.parts + CircuitComponent(partId, type, x, y))
                 commitDiagram(next)
                 onAutoSaveProject?.invoke(title, next, sketchCode)

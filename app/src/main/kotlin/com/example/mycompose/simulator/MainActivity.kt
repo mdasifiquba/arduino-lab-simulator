@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -117,6 +118,7 @@ private fun ArduinoLabApp(store: UserProgressStore) {
     val defaultUno = remember { defaultUnoScratch() }
     var sandboxSketch by remember { mutableStateOf(defaultUno.first) }
     var sandboxDiagram by remember { mutableStateOf(defaultUno.second) }
+    var bridgeSession by remember { mutableStateOf(0) }
 
     fun buildAutoProjectName(baseTitle: String, diagram: CircuitDiagram): String {
         if (!baseTitle.startsWith("MCP Simulation") && !baseTitle.startsWith("IDE Simulation")) {
@@ -129,6 +131,7 @@ private fun ArduinoLabApp(store: UserProgressStore) {
     fun openByBridge(itemId: String?, boardName: String?): Boolean {
         if (!itemId.isNullOrBlank()) {
             val item = CurriculumRepository.findById(itemId) ?: return false
+            bridgeSession++
             val saveId = "mcp_${item.id}"
             savedProjects = store.upsertCustomProject(saveId, item.title, item.sketchCode, item.diagram)
             route = AppRoute.Simulator(
@@ -142,6 +145,7 @@ private fun ArduinoLabApp(store: UserProgressStore) {
         }
         if (!boardName.isNullOrBlank()) {
             val bType = ComponentType.entries.find { it.name.equals(boardName, ignoreCase = true) } ?: return false
+            bridgeSession++
             val t = templateForBoard(bType)
             sandboxSketch = t.first
             sandboxDiagram = t.second
@@ -416,7 +420,8 @@ private fun ArduinoLabApp(store: UserProgressStore) {
         is AppRoute.Simulator -> {
             Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                 Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-                    SimulatorScreen(
+                    key(bridgeSession, current.autoSaveId ?: current.title) {
+                        SimulatorScreen(
                         title = current.title,
                         initialDiagram = current.diagram,
                         initialSketch = current.sketch,
@@ -440,8 +445,9 @@ private fun ArduinoLabApp(store: UserProgressStore) {
                                 sandboxSketch = s
                             }
                         },
-                        onBridgeOpen = { itemId, boardName -> openByBridge(itemId, boardName) }
-                    )
+                            onBridgeOpen = { itemId, boardName -> openByBridge(itemId, boardName) }
+                        )
+                    }
                 }
             }
         }
