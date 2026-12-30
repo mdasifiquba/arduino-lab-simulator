@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -76,7 +77,7 @@ enum class ArenaVehicleMode(val label: String) {
     DRONE("Quad Drone"),
     HELICOPTER("Helicopter"),
     ARM("Servo Arm"),
-    AIR_TANK("Air Tank")
+    AIR_TANK("Air Pipeline")
 }
 
 // Wide 16.0m x 16.0m Open Proving Ground (X, Y in [-8.0 .. +8.0] meters = 1600 cm x 1600 cm)
@@ -558,8 +559,8 @@ fun MotionTestArena(
     var mode by remember(defaultMode) { mutableStateOf(defaultMode) }
     var is3DView by remember { mutableStateOf(true) }
     var manualPlay by remember { mutableStateOf(false) }
-    var camYawDeg by remember { mutableFloatStateOf(32f) }
-    var camPitchDeg by remember { mutableFloatStateOf(24f) }
+    var camYawDeg by remember { mutableFloatStateOf(22f) }
+    var camPitchDeg by remember { mutableFloatStateOf(20f) }
     var camZoom by remember { mutableFloatStateOf(1.0f) }
 
     // Manual Game Controls state
@@ -595,6 +596,8 @@ fun MotionTestArena(
     var collisionCount by remember { mutableIntStateOf(0) }
     var beepPhaseTick by remember { mutableIntStateOf(0) }
     var pumpPhase by remember { mutableFloatStateOf(0f) }
+    var flowPhase by remember { mutableFloatStateOf(0f) }
+    var lowAlarmLatched by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         onDispose { onProximityBeep(0) }
@@ -827,10 +830,21 @@ fun MotionTestArena(
                 }
 
                 ArenaVehicleMode.AIR_TANK -> {
-                    if (isRunning) {
-                        pumpPhase = (pumpPhase + if (anyRelayOn || anyBuzzerActive) 0.28f else 0.14f) % (2f * PI.toFloat())
+                    val curInp = pressurePart?.let { componentInputs[it.id] }
+                    val lvl = curInp?.analogLevel ?: 0.5f
+                    val maxK = if (pressurePart?.type == ComponentType.POTENTIOMETER) 450f else 400f
+                    val kpa = lvl * maxK
+                    val leak = curInp?.airLeak == true
+                    if (kpa < 180f || leak) {
+                        lowAlarmLatched = true
+                    } else if (kpa > 190f && !leak) {
+                        lowAlarmLatched = false
                     }
-                    onProximityBeep(0)
+                    val activeSpeed = if (isRunning) (0.014f + lvl * 0.068f) else 0.004f
+                    flowPhase = (flowPhase + activeSpeed) % 1f
+                    pumpPhase = (pumpPhase + if (isRunning) (0.18f + lvl * 0.25f) else 0.05f) % (2f * PI.toFloat())
+                    val ringBuzzer = isRunning && (anyBuzzerActive || lowAlarmLatched)
+                    onProximityBeep(if (ringBuzzer && (beepPhaseTick / 4) % 2 == 0) 1180 else 0)
                 }
 
                 ArenaVehicleMode.ARM -> onProximityBeep(0)
@@ -994,9 +1008,10 @@ fun MotionTestArena(
                 val baseDist = when (mode) {
                     ArenaVehicleMode.CAR -> 3.85f
                     ArenaVehicleMode.HELICOPTER, ArenaVehicleMode.DRONE -> 4.10f
+                    ArenaVehicleMode.AIR_TANK -> 2.45f
                     else -> 2.85f
                 }
-                val camDist = (baseDist / camZoom).coerceIn(1.8f, 9.5f)
+                val camDist = (baseDist / camZoom).coerceIn(1.5f, 9.5f)
                 val camTarget = when (mode) {
                     ArenaVehicleMode.CAR -> Vec3(carX * 0.85f, carY * 0.85f, 0.14f)
                     ArenaVehicleMode.HELICOPTER, ArenaVehicleMode.DRONE -> Vec3(
@@ -1004,6 +1019,7 @@ fun MotionTestArena(
                         airY * 0.85f,
                         ((heliAltMeters / 24f) * 2.5f).coerceIn(0f, 2.5f) * 0.55f + 0.15f
                     )
+                    ArenaVehicleMode.AIR_TANK -> Vec3(0f, 0f, 0.34f)
                     else -> Vec3(0f, 0f, 0.12f)
                 }
 
@@ -1015,87 +1031,105 @@ fun MotionTestArena(
                         )
                     )
 
-                    // 2. Wide 16m x 16m Proving Ground Terrain, Road Lanes & Perimeter Walls
-                    val groundQuads = mutableListOf<SceneQuad>()
-                    val stepG = WORLD_HALF / 2f // 4x4 large asphalt slabs (4m each)
-                    for (gx in -2 until 2) {
-                        for (gy in -2 until 2) {
-                            val xA = gx * stepG; val xB = (gx + 1) * stepG
-                            val yA = gy * stepG; val yB = (gy + 1) * stepG
-                            val tone = if ((gx + gy) % 2 == 0) Color(0xFF111A2B) else Color(0xFF142034)
-                            addLitQuad(
-                                groundQuads,
-                                Vec3(xA, yA, 0f), Vec3(xB, yA, 0f), Vec3(xB, yB, 0f), Vec3(xA, yB, 0f),
-                                tone, camTarget, w, h, camYawDeg, camPitchDeg, camDist,
-                                stroke = Color(0x2838BDF8), applyLighting = false, depthBias = 8f
-                            )
+                    // 2. Context-specific Ground / Workbench Surface
+                    if (mode == ArenaVehicleMode.CAR || mode == ArenaVehicleMode.DRONE || mode == ArenaVehicleMode.HELICOPTER) {
+                        val groundQuads = mutableListOf<SceneQuad>()
+                        val stepG = WORLD_HALF / 2f
+                        for (gx in -2 until 2) {
+                            for (gy in -2 until 2) {
+                                val xA = gx * stepG; val xB = (gx + 1) * stepG
+                                val yA = gy * stepG; val yB = (gy + 1) * stepG
+                                val tone = if ((gx + gy) % 2 == 0) Color(0xFF111A2B) else Color(0xFF142034)
+                                addLitQuad(
+                                    groundQuads,
+                                    Vec3(xA, yA, 0f), Vec3(xB, yA, 0f), Vec3(xB, yB, 0f), Vec3(xA, yB, 0f),
+                                    tone, camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                                    stroke = Color(0x2838BDF8), applyLighting = false, depthBias = 8f
+                                )
+                            }
                         }
-                    }
 
-                    // Main N-S and E-W Asphalt Avenues intersecting near center
-                    addLitQuad(
-                        groundQuads,
-                        Vec3(-WORLD_HALF, -0.95f, 0.004f), Vec3(+WORLD_HALF, -0.95f, 0.004f),
-                        Vec3(+WORLD_HALF, +0.95f, 0.004f), Vec3(-WORLD_HALF, +0.95f, 0.004f),
-                        Color(0xFF1E293B), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
-                        applyLighting = false, depthBias = 7.5f
-                    )
-                    addLitQuad(
-                        groundQuads,
-                        Vec3(-0.95f, -WORLD_HALF, 0.005f), Vec3(+0.95f, -WORLD_HALF, 0.005f),
-                        Vec3(+0.95f, +WORLD_HALF, 0.005f), Vec3(-0.95f, +WORLD_HALF, 0.005f),
-                        Color(0xFF1E293B), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
-                        applyLighting = false, depthBias = 7.4f
-                    )
+                        // Main N-S and E-W Asphalt Avenues intersecting near center
+                        addLitQuad(
+                            groundQuads,
+                            Vec3(-WORLD_HALF, -0.95f, 0.004f), Vec3(+WORLD_HALF, -0.95f, 0.004f),
+                            Vec3(+WORLD_HALF, +0.95f, 0.004f), Vec3(-WORLD_HALF, +0.95f, 0.004f),
+                            Color(0xFF1E293B), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                            applyLighting = false, depthBias = 7.5f
+                        )
+                        addLitQuad(
+                            groundQuads,
+                            Vec3(-0.95f, -WORLD_HALF, 0.005f), Vec3(+0.95f, -WORLD_HALF, 0.005f),
+                            Vec3(+0.95f, +WORLD_HALF, 0.005f), Vec3(-0.95f, +WORLD_HALF, 0.005f),
+                            Color(0xFF1E293B), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                            applyLighting = false, depthBias = 7.4f
+                        )
 
-                    // Concrete Helipad at (0, 0) with circular pad & glowing 'H'
-                    addLitQuad(
-                        groundQuads,
-                        Vec3(-0.90f, -0.90f, 0.009f), Vec3(+0.90f, -0.90f, 0.009f),
-                        Vec3(+0.90f, +0.90f, 0.009f), Vec3(-0.90f, +0.90f, 0.009f),
-                        Color(0xFF283548), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
-                        stroke = Color(0xFFFACC15), applyLighting = false, depthBias = 7.0f
-                    )
-                    // 'H' Marking Bars
-                    addLitQuad(
-                        groundQuads,
-                        Vec3(-0.32f, -0.40f, 0.013f), Vec3(-0.18f, -0.40f, 0.013f),
-                        Vec3(-0.18f, +0.40f, 0.013f), Vec3(-0.32f, +0.40f, 0.013f),
-                        Color(0xFFFACC15), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
-                        applyLighting = false, depthBias = 6.9f
-                    )
-                    addLitQuad(
-                        groundQuads,
-                        Vec3(+0.18f, -0.40f, 0.013f), Vec3(+0.32f, -0.40f, 0.013f),
-                        Vec3(+0.32f, +0.40f, 0.013f), Vec3(+0.18f, +0.40f, 0.013f),
-                        Color(0xFFFACC15), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
-                        applyLighting = false, depthBias = 6.9f
-                    )
-                    addLitQuad(
-                        groundQuads,
-                        Vec3(-0.18f, -0.07f, 0.013f), Vec3(+0.18f, -0.07f, 0.013f),
-                        Vec3(+0.18f, +0.07f, 0.013f), Vec3(-0.18f, +0.07f, 0.013f),
-                        Color(0xFFFACC15), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
-                        applyLighting = false, depthBias = 6.9f
-                    )
+                        // Concrete Helipad at (0, 0) with 'H'
+                        addLitQuad(
+                            groundQuads,
+                            Vec3(-0.90f, -0.90f, 0.009f), Vec3(+0.90f, -0.90f, 0.009f),
+                            Vec3(+0.90f, +0.90f, 0.009f), Vec3(-0.90f, +0.90f, 0.009f),
+                            Color(0xFF283548), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                            stroke = Color(0xFFFACC15), applyLighting = false, depthBias = 7.0f
+                        )
+                        addLitQuad(
+                            groundQuads,
+                            Vec3(-0.32f, -0.40f, 0.013f), Vec3(-0.18f, -0.40f, 0.013f),
+                            Vec3(-0.18f, +0.40f, 0.013f), Vec3(-0.32f, +0.40f, 0.013f),
+                            Color(0xFFFACC15), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                            applyLighting = false, depthBias = 6.9f
+                        )
+                        addLitQuad(
+                            groundQuads,
+                            Vec3(+0.18f, -0.40f, 0.013f), Vec3(+0.32f, -0.40f, 0.013f),
+                            Vec3(+0.32f, +0.40f, 0.013f), Vec3(+0.18f, +0.40f, 0.013f),
+                            Color(0xFFFACC15), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                            applyLighting = false, depthBias = 6.9f
+                        )
+                        addLitQuad(
+                            groundQuads,
+                            Vec3(-0.18f, -0.07f, 0.013f), Vec3(+0.18f, -0.07f, 0.013f),
+                            Vec3(+0.18f, +0.07f, 0.013f), Vec3(-0.18f, +0.07f, 0.013f),
+                            Color(0xFFFACC15), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                            applyLighting = false, depthBias = 6.9f
+                        )
 
-                    groundQuads.sortedByDescending { it.avgDepth }.forEach { drawSceneQuad(it) }
+                        groundQuads.sortedByDescending { it.avgDepth }.forEach { drawSceneQuad(it) }
 
-                    // Road Dashed Lane Markings & Outer Proving Ground Grid Lines
-                    val gridSteps = 16
-                    for (i in -gridSteps..gridSteps) {
-                        val t = (i.toFloat() / gridSteps) * WORLD_HALF
-                        val isBorder = abs(i) == gridSteps
-                        val col = if (isBorder) Color(0xFF38BDF8) else Color(0x2294A3B8)
-                        drawLine3D(Vec3(t, -WORLD_HALF, 0.002f), Vec3(t, +WORLD_HALF, 0.002f), col, if (isBorder) 2.5f else 0.9f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
-                        drawLine3D(Vec3(-WORLD_HALF, t, 0.002f), Vec3(+WORLD_HALF, t, 0.002f), col, if (isBorder) 2.5f else 0.9f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
-                    }
-                    // Dashed Road Center Stripes
-                    for (d in -7..7) {
-                        if (abs(d) > 1) {
-                            val a = d.toFloat()
-                            drawLine3D(Vec3(a - 0.25f, 0f, 0.01f), Vec3(a + 0.25f, 0f, 0.01f), Color(0xFFF8FAFC), 2f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
-                            drawLine3D(Vec3(0f, a - 0.25f, 0.01f), Vec3(0f, a + 0.25f, 0.01f), Color(0xFFF8FAFC), 2f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                        val gridSteps = 16
+                        for (i in -gridSteps..gridSteps) {
+                            val t = (i.toFloat() / gridSteps) * WORLD_HALF
+                            val isBorder = abs(i) == gridSteps
+                            val col = if (isBorder) Color(0xFF38BDF8) else Color(0x2294A3B8)
+                            drawLine3D(Vec3(t, -WORLD_HALF, 0.002f), Vec3(t, +WORLD_HALF, 0.002f), col, if (isBorder) 2.5f else 0.9f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                            drawLine3D(Vec3(-WORLD_HALF, t, 0.002f), Vec3(+WORLD_HALF, t, 0.002f), col, if (isBorder) 2.5f else 0.9f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                        }
+                        for (d in -7..7) {
+                            if (abs(d) > 1) {
+                                val a = d.toFloat()
+                                drawLine3D(Vec3(a - 0.25f, 0f, 0.01f), Vec3(a + 0.25f, 0f, 0.01f), Color(0xFFF8FAFC), 2f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                drawLine3D(Vec3(0f, a - 0.25f, 0.01f), Vec3(0f, a + 0.25f, 0.01f), Color(0xFFF8FAFC), 2f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                            }
+                        }
+                    } else {
+                        // Clean Pneumatic / Robotics Lab Workbench Floor
+                        val benchQuads = mutableListOf<SceneQuad>()
+                        addLitQuad(
+                            benchQuads,
+                            Vec3(-1.75f, -0.82f, 0f), Vec3(+1.75f, -0.82f, 0f),
+                            Vec3(+1.75f, +0.82f, 0f), Vec3(-1.75f, +0.82f, 0f),
+                            Color(0xFF101B2E), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                            stroke = Color(0x5538BDF8), applyLighting = false, depthBias = 6f
+                        )
+                        benchQuads.forEach { drawSceneQuad(it) }
+                        for (i in -6..6) {
+                            val gx = i * 0.28f
+                            drawLine3D(Vec3(gx, -0.82f, 0.003f), Vec3(gx, +0.82f, 0.003f), Color(0x2238BDF8), 1f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                        }
+                        for (j in -3..3) {
+                            val gy = j * 0.26f
+                            drawLine3D(Vec3(-1.75f, gy, 0.003f), Vec3(+1.75f, gy, 0.003f), Color(0x2238BDF8), 1f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
                         }
                     }
 
@@ -1373,100 +1407,233 @@ fun MotionTestArena(
                             val level = airInput?.analogLevel ?: 0.5f
                             val maxKpa = if (pressurePart?.type == ComponentType.POTENTIOMETER) 450f else 400f
                             val kpa = level * maxKpa
-                            val valveOpen = (servoAngle ?: 0f) > 45f || (airInput?.airLeak == true)
-                            val alarmHot = anyBuzzerActive || anyLedLit || kpa < 180f && pressurePart?.type == ComponentType.POTENTIOMETER || kpa > 240f
+                            val leak = airInput?.airLeak == true
+                            val isAlarm = isRunning && (anyBuzzerActive || lowAlarmLatched || kpa < 180f || leak)
+                            val statusColor = when {
+                                isAlarm || kpa < 180f || leak -> Color(0xFFEF4444)
+                                kpa > 240f -> Color(0xFFF59E0B)
+                                else -> Color(0xFF10B981)
+                            }
+                            val flowColor = if (kpa < 180f || leak) Color(0xFFF59E0B) else Color(0xFF38BDF8)
 
-                            // Industrial 3D Pneumatic Lab Deck Platform
+                            val pipeZ = 0.42f
+                            val pipeR = 0.145f
+
+                            // 1. Left Air Blower / Compressor Pump Intake + Pipe Support Stands
                             addLitBox(
-                                sceneQuads, Vec3(0f, 0f, 0.03f), Vec3(1.25f, 0.65f, 0.03f), 0f,
-                                Color(0xFF1E293B), Color(0xFF0F172A), Color(0xFF334155),
+                                sceneQuads, Vec3(-1.38f, 0f, 0.26f), Vec3(0.20f, 0.20f, 0.26f), 0f,
+                                Color(0xFF334155), Color(0xFF1E293B), Color(0xFF475569),
                                 camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x5538BDF8)
                             )
-                            // Steel Feed Manifold Pipe connecting Compressor -> Tank -> Valve
                             addLitBox(
-                                sceneQuads, Vec3(-0.08f, 0f, 0.24f), Vec3(0.68f, 0.045f, 0.045f), 0f,
-                                Color(0xFF94A3B8), Color(0xFF475569), Color(0xFF64748B),
-                                camTarget, w, h, camYawDeg, camPitchDeg, camDist
-                            )
-                            // Compressor Motor Unit (Left) + Cooling Fin Cap + Pump LED
-                            addLitBox(
-                                sceneQuads, Vec3(-0.76f, 0f, 0.28f), Vec3(0.26f, 0.24f, 0.22f), 0f,
+                                sceneQuads, Vec3(-0.78f, 0f, 0.15f), Vec3(0.05f, 0.14f, 0.15f), 0f,
                                 Color(0xFF475569), Color(0xFF1E293B), Color(0xFF334155),
                                 camTarget, w, h, camYawDeg, camPitchDeg, camDist
                             )
                             addLitBox(
-                                sceneQuads, Vec3(-0.76f, 0f, 0.54f), Vec3(0.11f, 0.11f, 0.05f), (pumpPhase * 57f) % 360f,
-                                if (anyRelayOn && isRunning) Color(0xFF22C55E) else Color(0xFF64748B), Color(0xFF065F46), Color(0xFF10B981),
+                                sceneQuads, Vec3(+0.78f, 0f, 0.15f), Vec3(0.05f, 0.14f, 0.15f), 0f,
+                                Color(0xFF475569), Color(0xFF1E293B), Color(0xFF334155),
                                 camTarget, w, h, camYawDeg, camPitchDeg, camDist
                             )
-                            // Pressure Tank Steel Frame Caps & 4 Corner Columns
+
+                            // Right Flared Exhaust Outlet Collar
                             addLitBox(
-                                sceneQuads, Vec3(0.05f, 0f, 0.08f), Vec3(0.36f, 0.36f, 0.03f), 0f,
+                                sceneQuads, Vec3(+1.28f, 0f, pipeZ), Vec3(0.07f, 0.19f, 0.19f), 0f,
                                 Color(0xFF64748B), Color(0xFF334155), Color(0xFF475569),
-                                camTarget, w, h, camYawDeg, camPitchDeg, camDist
+                                camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x6694A3B8)
                             )
                             addLitBox(
-                                sceneQuads, Vec3(0.05f, 0f, 0.88f), Vec3(0.36f, 0.36f, 0.03f), 0f,
-                                Color(0xFF94A3B8), Color(0xFF334155), Color(0xFF475569),
-                                camTarget, w, h, camYawDeg, camPitchDeg, camDist
+                                sceneQuads, Vec3(-1.20f, 0f, pipeZ), Vec3(0.06f, 0.19f, 0.19f), 0f,
+                                Color(0xFF64748B), Color(0xFF334155), Color(0xFF475569),
+                                camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x6694A3B8)
                             )
-                            val fillCol = when {
-                                kpa > 240f -> Color(0xFFEF4444)
-                                kpa < 180f -> Color(0xFFFACC15)
-                                else -> Color(0xFF22C55E)
+
+                            // 2. Center Inline Sensor Collar & Digital Display Box mounted around the pipe
+                            addLitBox(
+                                sceneQuads, Vec3(0f, 0f, pipeZ), Vec3(0.28f, 0.23f, 0.24f), 0f,
+                                Color(0xFF0F766E), Color(0xFF115E59), Color(0xFF0D9488),
+                                camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x885EEAD4)
+                            )
+                            // Front Angled Digital Display Bezel attached to center device
+                            addLitBox(
+                                sceneQuads, Vec3(0f, -0.24f, 0.50f), Vec3(0.32f, 0.04f, 0.22f), 0f,
+                                Color(0xFF1E293B), Color(0xFF0F172A), Color(0xFF020617),
+                                camTarget, w, h, camYawDeg, camPitchDeg, camDist, statusColor
+                            )
+                            // Top Analog Gauge Dome above center device
+                            addLitBox(
+                                sceneQuads, Vec3(0f, 0f, 0.72f), Vec3(0.11f, 0.05f, 0.11f), 0f,
+                                Color(0xFFE2E8F0), Color(0xFF334155), Color(0xFF94A3B8),
+                                camTarget, w, h, camYawDeg, camPitchDeg, camDist, statusColor
+                            )
+
+                            // 3. Piezo Buzzer Module & Red Warning LED wired beside sensor
+                            addLitBox(
+                                sceneQuads, Vec3(+0.56f, -0.26f, 0.11f), Vec3(0.12f, 0.12f, 0.11f), 0f,
+                                if (isAlarm) Color(0xFFEF4444) else Color(0xFF334155),
+                                Color(0xFF1E293B),
+                                if (isAlarm) Color(0xFFB91C1C) else Color(0xFF475569),
+                                camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                                if (isAlarm) Color(0xFFFCA5A5) else Color(0x5594A3B8)
+                            )
+
+                            // Back half of 3D Transparent Acrylic Glass Pipe (-1.18 .. +1.22)
+                            val pipeSegs = 8
+                            for (seg in 0 until pipeSegs) {
+                                val a0 = seg * (2f * PI.toFloat() / pipeSegs)
+                                val a1 = (seg + 1) * (2f * PI.toFloat() / pipeSegs)
+                                val y0 = cos(a0) * pipeR; val z0 = pipeZ + sin(a0) * pipeR
+                                val y1 = cos(a1) * pipeR; val z1 = pipeZ + sin(a1) * pipeR
+                                val isBack = (y0 + y1) >= 0f
+                                if (isBack) {
+                                    addLitQuad(
+                                        sceneQuads,
+                                        Vec3(-1.18f, y0, z0), Vec3(+1.24f, y0, z0),
+                                        Vec3(+1.24f, y1, z1), Vec3(-1.18f, y1, z1),
+                                        Color(0x2838BDF8), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                                        stroke = Color(0x447DD3FC), applyLighting = false, depthBias = 0.25f
+                                    )
+                                }
                             }
-                            val fh = (0.37f * level).coerceIn(0.05f, 0.37f)
-                            addLitBox(
-                                sceneQuads, Vec3(0.05f, 0f, 0.11f + fh), Vec3(0.28f, 0.28f, fh), 0f,
-                                fillCol, fillCol.copy(alpha = 0.78f), fillCol.copy(alpha = 0.90f),
-                                camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x66FFFFFF)
-                            )
-                            // Analog Pressure Gauge Housing mounted on Top Cap
-                            addLitBox(
-                                sceneQuads, Vec3(0.05f, -0.22f, 0.98f), Vec3(0.11f, 0.04f, 0.11f), 0f,
-                                Color(0xFFE2E8F0), Color(0xFF334155), Color(0xFFF8FAFC),
-                                camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0xFF38BDF8)
-                            )
-                            // Relief Servo Valve Assembly (Right)
-                            addLitBox(
-                                sceneQuads, Vec3(0.68f, 0f, 0.34f), Vec3(0.11f, 0.11f, 0.18f), if (valveOpen) 45f else 0f,
-                                if (valveOpen) Color(0xFFEF4444) else Color(0xFF38BDF8), Color(0xFF0369A1), Color(0xFF0284C7),
-                                camTarget, w, h, camYawDeg, camPitchDeg, camDist
-                            )
-                            // Piezo Buzzer Alarm Tower & Red Beacon Dome
-                            addLitBox(
-                                sceneQuads, Vec3(0.95f, +0.26f, 0.22f), Vec3(0.10f, 0.10f, 0.16f), 0f,
-                                if (alarmHot) Color(0xFFEF4444) else Color(0xFF475569), Color(0xFF1E293B), Color(0xFF7F1D1D),
-                                camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x66FCA5A5)
-                            )
+
                             sceneQuads.sortedByDescending { it.avgDepth }.forEach { drawSceneQuad(it) }
 
-                            // 3D Gauge Needle, Air Exhaust Streaks & Pulsing Buzzer Acoustic Rings
-                            val gCenter = project3D(Vec3(0.05f, -0.27f, 0.98f), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                            // 4. Live Air Flow Particles & Wind Streaks INSIDE the Transparent Pipe (Left -> Right!)
+                            val particleCount = if (kpa < 150f) 7 else 16
+                            for (idx in 0 until particleCount) {
+                                val t = ((idx.toFloat() / particleCount) + flowPhase) % 1f
+                                val px = -1.14f + t * 2.34f
+                                val py = sin(idx * 2.1f + pumpPhase) * 0.055f
+                                val pz = pipeZ + cos(idx * 1.7f) * 0.055f
+                                val pScr = project3D(Vec3(px, py, pz), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                val tailScr = project3D(Vec3((px - 0.16f).coerceAtLeast(-1.15f), py, pz), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                if (pScr.valid && tailScr.valid) {
+                                    val streakAlpha = if (isRunning) (0.35f + level * 0.6f).coerceIn(0.25f, 0.95f) else 0.22f
+                                    drawLine(flowColor.copy(alpha = streakAlpha), tailScr.pt, pScr.pt, if (kpa > 180f) 4.2f else 2.6f, cap = StrokeCap.Round)
+                                    drawCircle(Color.White.copy(alpha = streakAlpha), if (kpa > 180f) 3.8f else 2.6f, pScr.pt)
+                                }
+                            }
+
+                            // 5. Front Translucent Acrylic Glass Walls + Specular Glass Glint (Over air particles -> true R-Par glass!)
+                            val frontGlass = mutableListOf<SceneQuad>()
+                            for (seg in 0 until pipeSegs) {
+                                val a0 = seg * (2f * PI.toFloat() / pipeSegs)
+                                val a1 = (seg + 1) * (2f * PI.toFloat() / pipeSegs)
+                                val y0 = cos(a0) * pipeR; val z0 = pipeZ + sin(a0) * pipeR
+                                val y1 = cos(a1) * pipeR; val z1 = pipeZ + sin(a1) * pipeR
+                                val isFront = (y0 + y1) < 0f
+                                if (isFront) {
+                                    addLitQuad(
+                                        frontGlass,
+                                        Vec3(-1.18f, y0, z0), Vec3(+1.24f, y0, z0),
+                                        Vec3(+1.24f, y1, z1), Vec3(-1.18f, y1, z1),
+                                        Color(0x22BAE6FD), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                                        stroke = Color(0x66E0F2FE), applyLighting = false
+                                    )
+                                }
+                            }
+                            frontGlass.forEach { drawSceneQuad(it) }
+                            // Specular glass highlight lines along top & bottom of pipe
+                            drawLine3D(Vec3(-1.18f, -0.04f, pipeZ + pipeR), Vec3(+1.24f, -0.04f, pipeZ + pipeR), Color(0xCCFFFFFF), 2.2f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                            drawLine3D(Vec3(-1.18f, -pipeR, pipeZ), Vec3(+1.24f, -pipeR, pipeZ), Color(0x8838BDF8), 1.8f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+
+                            // Exhaust air jet exiting right nozzle (+1.32f -> +1.72f)
+                            if (isRunning && level > 0.08f) {
+                                for (j in -1..1) {
+                                    val jetProgress = (flowPhase * 2f + (j + 1) * 0.3f) % 1f
+                                    val jx0 = 1.32f + jetProgress * 0.28f
+                                    val jx1 = jx0 + 0.16f
+                                    drawLine3D(
+                                        Vec3(jx0, j * 0.04f, pipeZ + j * 0.03f),
+                                        Vec3(jx1, j * 0.08f, pipeZ + j * 0.05f),
+                                        flowColor.copy(alpha = 0.75f * (1f - jetProgress)),
+                                        3.5f, camTarget, w, h, camYawDeg, camPitchDeg, camDist, StrokeCap.Round
+                                    )
+                                }
+                            }
+                            // Upward Air Leak Puff if Leak is active
+                            if (leak) {
+                                val lp = (pumpPhase / (2f * PI.toFloat()))
+                                val lx0 = Vec3(0.75f, -0.06f, pipeZ + pipeR)
+                                val lx1 = Vec3(0.78f, -0.08f, pipeZ + pipeR + 0.28f + lp * 0.20f)
+                                drawLine3D(lx0, lx1, Color(0xCCEF4444), 4.5f, camTarget, w, h, camYawDeg, camPitchDeg, camDist, StrokeCap.Round)
+                            }
+
+                            // Wire connections from center device -> buzzer module
+                            drawLine3D(Vec3(0.26f, -0.18f, 0.28f), Vec3(0.48f, -0.26f, 0.18f), Color(0xFF22C55E), 2.8f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                            drawLine3D(Vec3(0.26f, -0.12f, 0.24f), Vec3(0.56f, -0.18f, 0.18f), Color(0xFF1E293B), 2.8f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+
+                            // 6. Live Digital OLED Display Overlay on Center Inline Device
+                            val scrTL = project3D(Vec3(-0.28f, -0.285f, 0.69f), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                            val scrBR = project3D(Vec3(+0.28f, -0.285f, 0.31f), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                            val scrTR = project3D(Vec3(+0.28f, -0.285f, 0.69f), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                            val scrBL = project3D(Vec3(-0.28f, -0.285f, 0.31f), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                            if (scrTL.valid && scrBR.valid && scrTR.valid && scrBL.valid) {
+                                val oledPath = Path().apply {
+                                    moveTo(scrTL.pt.x, scrTL.pt.y)
+                                    lineTo(scrTR.pt.x, scrTR.pt.y)
+                                    lineTo(scrBR.pt.x, scrBR.pt.y)
+                                    lineTo(scrBL.pt.x, scrBL.pt.y)
+                                    close()
+                                }
+                                drawPath(oledPath, Color(0xFF030712))
+                                drawPath(oledPath, statusColor, style = Stroke(2.4f))
+
+                                val cx = (scrTL.pt.x + scrBR.pt.x) * 0.5f
+                                val cy = (scrTL.pt.y + scrBR.pt.y) * 0.5f
+                                val boxW = abs(scrTR.pt.x - scrTL.pt.x).coerceAtLeast(60f)
+                                val boxH = abs(scrBL.pt.y - scrTL.pt.y).coerceAtLeast(44f)
+
+                                val paintBig = android.graphics.Paint().apply {
+                                    isAntiAlias = true
+                                    textAlign = android.graphics.Paint.Align.CENTER
+                                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                                    color = android.graphics.Color.WHITE
+                                    textSize = (boxH * 0.34f).coerceIn(14f, 34f)
+                                }
+                                val paintSub = android.graphics.Paint().apply {
+                                    isAntiAlias = true
+                                    textAlign = android.graphics.Paint.Align.CENTER
+                                    typeface = android.graphics.Typeface.MONOSPACE
+                                    color = if (isAlarm || kpa < 180f) android.graphics.Color.rgb(248, 113, 113) else android.graphics.Color.rgb(52, 211, 153)
+                                    textSize = (boxH * 0.21f).coerceIn(10f, 20f)
+                                }
+                                drawContext.canvas.nativeCanvas.drawText("${kpa.roundToInt()} kPa", cx, cy - boxH * 0.06f, paintBig)
+                                val statusStr = when {
+                                    leak -> "AIR LEAK!"
+                                    isAlarm || kpa < 180f -> "LOW! BEEP"
+                                    else -> "FLOW OK"
+                                }
+                                drawContext.canvas.nativeCanvas.drawText(statusStr, cx, cy + boxH * 0.24f, paintSub)
+
+                                // Live Bar Graph inside Display
+                                val barW = boxW * 0.78f
+                                val barH = (boxH * 0.12f).coerceIn(4f, 9f)
+                                drawRect(Color(0xFF1E293B), Offset(cx - barW * 0.5f, cy + boxH * 0.31f), Size(barW, barH))
+                                drawRect(statusColor, Offset(cx - barW * 0.5f, cy + boxH * 0.31f), Size(barW * level.coerceIn(0.03f, 1f), barH))
+                            }
+
+                            // 7. Analog Gauge Needle + Buzzer Acoustic Waves
+                            val gCenter = project3D(Vec3(0f, -0.06f, 0.72f), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
                             if (gCenter.valid) {
                                 val dialAng = (-135f + level * 270f) * (PI / 180.0)
-                                drawCircle(Color(0xFF0F172A), 16f, gCenter.pt)
-                                drawCircle(fillCol, 16f, gCenter.pt, style = Stroke(2.2f))
+                                drawCircle(Color(0xFF0F172A), 13f, gCenter.pt)
+                                drawCircle(statusColor, 13f, gCenter.pt, style = Stroke(2f))
                                 drawLine(
                                     Color(0xFFEF4444),
                                     gCenter.pt,
-                                    Offset(gCenter.pt.x + sin(dialAng).toFloat() * 12f, gCenter.pt.y - cos(dialAng).toFloat() * 12f),
-                                    2.5f,
+                                    Offset(gCenter.pt.x + sin(dialAng).toFloat() * 10f, gCenter.pt.y - cos(dialAng).toFloat() * 10f),
+                                    2.2f,
                                     cap = StrokeCap.Round
                                 )
                             }
-                            if (valveOpen && isRunning) {
-                                val jetOff = (sin(pumpPhase) * 0.08f)
-                                drawLine3D(Vec3(0.76f, 0f, 0.42f), Vec3(1.12f + jetOff, 0.06f, 0.56f), Color(0x9938BDF8), 4f, camTarget, w, h, camYawDeg, camPitchDeg, camDist, StrokeCap.Round)
-                                drawLine3D(Vec3(0.76f, 0f, 0.36f), Vec3(1.18f - jetOff, -0.06f, 0.42f), Color(0x997DD3FC), 3.5f, camTarget, w, h, camYawDeg, camPitchDeg, camDist, StrokeCap.Round)
-                            }
-                            val buzzerPt = project3D(Vec3(0.95f, +0.26f, 0.42f), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                            val buzzerPt = project3D(Vec3(+0.56f, -0.26f, 0.24f), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
                             if (buzzerPt.valid) {
-                                drawCircle(if (alarmHot) Color(0xFFEF4444) else Color(0xFF64748B), 8f, buzzerPt.pt)
-                                if (anyBuzzerActive || (isRunning && anyLedLit)) {
-                                    val pulseR = 14f + abs(sin(pumpPhase * 2f)) * 18f
-                                    drawCircle(Color(0xAAEF4444), pulseR, buzzerPt.pt, style = Stroke(2.5f))
-                                    drawCircle(Color(0x77FDE047), pulseR + 9f, buzzerPt.pt, style = Stroke(1.8f))
+                                drawCircle(if (isAlarm) Color(0xFFEF4444) else Color(0xFF64748B), 8f, buzzerPt.pt)
+                                if (isAlarm) {
+                                    val pulseR = 14f + abs(sin(pumpPhase * 2f)) * 20f
+                                    drawCircle(Color(0xCCEF4444), pulseR, buzzerPt.pt, style = Stroke(2.8f))
+                                    drawCircle(Color(0x88FDE047), pulseR + 10f, buzzerPt.pt, style = Stroke(2.0f))
                                 }
                             }
                         }
@@ -1552,14 +1719,42 @@ fun MotionTestArena(
                             val level = airInput?.analogLevel ?: 0.5f
                             val maxKpa = if (pressurePart?.type == ComponentType.POTENTIOMETER) 450f else 400f
                             val kpa = level * maxKpa
-                            val fillCol = when { kpa > 240f -> Color(0xFFEF4444); kpa < 180f -> Color(0xFFFACC15); else -> Color(0xFF22C55E) }
-                            val tankLeft = w * 0.38f; val tankTop = h * 0.24f; val tankW = w * 0.28f; val tankH = h * 0.56f
-                            val fillH = (tankH - 12f) * level.coerceIn(0.04f, 1f)
-                            drawRoundRect(Color(0xFF1E293B), Offset(tankLeft, tankTop), Size(tankW, tankH), CornerRadius(24f))
-                            drawRoundRect(fillCol.copy(alpha = 0.75f), Offset(tankLeft + 6f, tankTop + tankH - 6f - fillH), Size(tankW - 12f, fillH), CornerRadius(18f))
-                            drawRoundRect(Color(0xFF94A3B8), Offset(tankLeft, tankTop), Size(tankW, tankH), CornerRadius(24f), style = Stroke(3f))
-                            if (anyBuzzerActive) {
-                                drawCircle(Color(0xAAEF4444), 22f, Offset(tankLeft + tankW + 40f, tankTop + tankH * 0.5f), style = Stroke(4f))
+                            val leak = airInput?.airLeak == true
+                            val isAlarm = isRunning && (anyBuzzerActive || lowAlarmLatched || kpa < 180f || leak)
+                            val fillCol = when {
+                                isAlarm || kpa < 180f || leak -> Color(0xFFEF4444)
+                                kpa > 240f -> Color(0xFFF59E0B)
+                                else -> Color(0xFF10B981)
+                            }
+                            val pipeY = h * 0.48f
+                            val pipeH = 56f
+                            // Transparent 2D Pipe body
+                            drawRoundRect(Color(0x2238BDF8), Offset(w * 0.10f, pipeY - pipeH * 0.5f), Size(w * 0.80f, pipeH), CornerRadius(14f))
+                            drawRoundRect(Color(0xAA7DD3FC), Offset(w * 0.10f, pipeY - pipeH * 0.5f), Size(w * 0.80f, pipeH), CornerRadius(14f), style = Stroke(2.5f))
+                            // Flowing air dots Left -> Right inside 2D pipe
+                            val flowCol = if (kpa < 180f || leak) Color(0xFFF59E0B) else Color(0xFF38BDF8)
+                            val cnt = if (kpa < 150f) 6 else 14
+                            for (i in 0 until cnt) {
+                                val t = ((i.toFloat() / cnt) + flowPhase) % 1f
+                                val px = w * (0.13f + t * 0.74f)
+                                drawLine(flowCol, Offset(px - 18f, pipeY), Offset(px, pipeY), 4f, cap = StrokeCap.Round)
+                                drawCircle(Color.White, 4f, Offset(px, pipeY))
+                            }
+                            // Inline Sensor Device + Display readout
+                            drawRoundRect(Color(0xFF0F766E), Offset(w * 0.41f, pipeY - 58f), Size(w * 0.18f, 116f), CornerRadius(12f))
+                            drawRoundRect(Color(0xFF030712), Offset(w * 0.43f, pipeY - 40f), Size(w * 0.14f, 80f), CornerRadius(8f))
+                            drawRoundRect(fillCol, Offset(w * 0.43f, pipeY - 40f), Size(w * 0.14f, 80f), CornerRadius(8f), style = Stroke(2f))
+                            val paint2D = android.graphics.Paint().apply {
+                                isAntiAlias = true
+                                textAlign = android.graphics.Paint.Align.CENTER
+                                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                                color = android.graphics.Color.WHITE
+                                textSize = 22f
+                            }
+                            drawContext.canvas.nativeCanvas.drawText("${kpa.roundToInt()} kPa", w * 0.50f, pipeY + 4f, paint2D)
+                            if (isAlarm) {
+                                drawCircle(Color(0xCCEF4444), 24f + abs(sin(pumpPhase * 2f)) * 12f, Offset(w * 0.70f, pipeY + 72f), style = Stroke(3.5f))
+                                drawCircle(Color(0xFFEF4444), 10f, Offset(w * 0.70f, pipeY + 72f))
                             }
                         }
                     }
@@ -1581,8 +1776,10 @@ fun MotionTestArena(
                     else -> {
                         val lvl = pressurePart?.let { componentInputs[it.id]?.analogLevel } ?: 0.5f
                         val maxKpa = if (pressurePart?.type == ComponentType.POTENTIOMETER) 450f else 400f
-                        val alarmTag = if (anyBuzzerActive) "ALARM: BUZZER ON" else if (anyRelayOn) "Pump: ON" else "Standby"
-                        "Pressure: ${(lvl * maxKpa).roundToInt()} kPa • $alarmTag"
+                        val kpa = lvl * maxKpa
+                        val ring = isRunning && (anyBuzzerActive || lowAlarmLatched || kpa < 180f)
+                        val alarmTag = if (ring) "BUZZER ON!" else if (isRunning) "FLOW OK" else "Press Run"
+                        "Pipe: ${kpa.roundToInt()} kPa • $alarmTag"
                     }
                 }
                 Text(
