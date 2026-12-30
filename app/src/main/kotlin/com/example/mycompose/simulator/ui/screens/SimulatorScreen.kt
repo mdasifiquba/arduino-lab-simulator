@@ -98,11 +98,19 @@ import com.example.mycompose.simulator.model.DiagramJsonCodec
 import com.example.mycompose.simulator.model.WireConnection
 import com.example.mycompose.simulator.ui.components.AppIcon
 import com.example.mycompose.simulator.ui.components.AppIconType
+import com.example.mycompose.simulator.ui.components.TopHeader3D
 import com.example.mycompose.simulator.ui.components.drawHardwareComponent
 import com.example.mycompose.simulator.ui.theme.ArduinoTeal
 import com.example.mycompose.simulator.ui.theme.CanvasBgDark
 import com.example.mycompose.simulator.ui.theme.CanvasBgLight
 import com.example.mycompose.simulator.ui.theme.CardBorder
+import com.example.mycompose.simulator.ui.theme.LabBgTop
+import com.example.mycompose.simulator.ui.theme.LabCardSocket
+import com.example.mycompose.simulator.ui.theme.LabCardTop
+import com.example.mycompose.simulator.ui.theme.LabDockBg
+import com.example.mycompose.simulator.ui.theme.NeonCyan
+import com.example.mycompose.simulator.ui.theme.NeonPurple
+import com.example.mycompose.simulator.ui.theme.NeonTeal
 import com.example.mycompose.simulator.ui.theme.SerialBg
 import com.example.mycompose.simulator.ui.theme.SimAddBlue
 import com.example.mycompose.simulator.ui.theme.SimPlayGreen
@@ -714,39 +722,51 @@ fun SimulatorScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(LabBgTop)
     ) {
-        // Top App Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color.White)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = {
-                onSaveChanges?.invoke(diagram, sketchCode)
-                if (runState != SimRunState.STOPPED) {
-                    showLeaveDialog = true
-                } else {
-                    onBack()
+        // 3D Top App Bar
+        TopHeader3D(
+            title = title,
+            subtitle = if (runState == SimRunState.RUNNING) "Engine Live • ${diagram.parts.size} Parts" else "${diagram.parts.size} Parts • ${diagram.wires.size} Wires",
+            accentColor = NeonCyan,
+            leading = {
+                Surface(
+                    onClick = {
+                        onSaveChanges?.invoke(diagram, sketchCode)
+                        if (runState != SimRunState.STOPPED) {
+                            showLeaveDialog = true
+                        } else {
+                            onBack()
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    color = LabCardTop,
+                    border = BorderStroke(1.dp, CardBorder)
+                ) {
+                    Box(modifier = Modifier.padding(8.dp)) {
+                        AppIcon(AppIconType.BACK, tint = TextPrimary, size = 18.dp)
+                    }
                 }
-            }) {
-                AppIcon(AppIconType.BACK, tint = TextPrimary)
-            }
-            Text(
-                text = title,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = TextPrimary,
-                modifier = Modifier.weight(1f)
-            )
-            if (onSaveChanges != null) {
-                TextButton(onClick = { onSaveChanges(diagram, sketchCode) }) {
-                    Text("Save", color = ArduinoTeal, fontWeight = FontWeight.Bold)
+            },
+            trailing = {
+                if (onSaveChanges != null) {
+                    Surface(
+                        onClick = { onSaveChanges(diagram, sketchCode) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = ArduinoTeal.copy(alpha = 0.25f),
+                        border = BorderStroke(1.dp, NeonTeal)
+                    ) {
+                        Text(
+                            text = "Save",
+                            color = NeonTeal,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
                 }
             }
-        }
+        )
 
         // Context-aware tabs: show Test Arena only when actuators/vehicles/pressure tank are in circuit
         val hasArenaSupport = diagram.parts.any {
@@ -769,12 +789,12 @@ fun SimulatorScreen(
 
         TabRow(
             selectedTabIndex = selectedTabIdx,
-            containerColor = Color.White,
-            contentColor = SimPurple,
+            containerColor = LabDockBg,
+            contentColor = NeonCyan,
             indicator = { tabPositions ->
                 TabRowDefaults.SecondaryIndicator(
                     modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTabIdx]),
-                    color = SimPurple,
+                    color = NeonCyan,
                     height = 3.dp
                 )
             }
@@ -786,9 +806,9 @@ fun SimulatorScreen(
                     text = {
                         Text(
                             text = t.label,
-                            fontSize = 14.sp,
-                            fontWeight = if (activeTab == t) FontWeight.Bold else FontWeight.Medium,
-                            color = if (activeTab == t) TextPrimary else TextSecondary
+                            fontSize = 13.sp,
+                            fontWeight = if (activeTab == t) FontWeight.ExtraBold else FontWeight.Medium,
+                            color = if (activeTab == t) NeonCyan else TextSecondary
                         )
                     }
                 )
@@ -834,11 +854,11 @@ fun SimulatorScreen(
                 modifier = Modifier.weight(1f)
             )
         } else {
-            // Simulation Toolbar
+            // 3D Raised Simulation Toolbar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (darkCanvas) Color(0xFF262A32) else Color(0xFFE5E7EB))
+                    .background(LabCardTop)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -847,6 +867,8 @@ fun SimulatorScreen(
                         onClick = { startSimulation() },
                         shape = CircleShape,
                         color = SimPlayGreen,
+                        shadowElevation = 5.dp,
+                        border = BorderStroke(1.dp, Color(0x66FFFFFF)),
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -858,6 +880,8 @@ fun SimulatorScreen(
                         onClick = { showAddPicker = true },
                         shape = CircleShape,
                         color = SimAddBlue,
+                        shadowElevation = 5.dp,
+                        border = BorderStroke(1.dp, Color(0x66FFFFFF)),
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -871,7 +895,9 @@ fun SimulatorScreen(
                             pendingPin = null
                         },
                         shape = CircleShape,
-                        color = if (wireMode) SimPurple else Color(0xFF6B7280),
+                        color = if (wireMode) SimPurple else LabCardSocket,
+                        shadowElevation = 4.dp,
+                        border = BorderStroke(1.dp, if (wireMode) NeonPurple else CardBorder),
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -883,7 +909,9 @@ fun SimulatorScreen(
                         Surface(
                             onClick = { showMoreMenu = true },
                             shape = CircleShape,
-                            color = Color(0xFF6B7280),
+                            color = LabCardSocket,
+                            shadowElevation = 4.dp,
+                            border = BorderStroke(1.dp, CardBorder),
                             modifier = Modifier.size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -1025,7 +1053,7 @@ fun SimulatorScreen(
                         maxLines = 1,
                         softWrap = false,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (darkCanvas) Color.White else TextPrimary
+                        color = NeonCyan
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Surface(
@@ -1069,7 +1097,8 @@ fun SimulatorScreen(
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
-                        color = Color.Black.copy(alpha = 0.08f)
+                        color = LabCardSocket,
+                        border = BorderStroke(1.dp, CardBorder)
                     ) {
                         Text(
                             text = "${(simSpeed * 100).roundToInt()}%",
@@ -1077,7 +1106,7 @@ fun SimulatorScreen(
                             maxLines = 1,
                             softWrap = false,
                             fontWeight = FontWeight.Bold,
-                            color = if (darkCanvas) Color.White else TextPrimary,
+                            color = TextPrimary,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
@@ -1549,8 +1578,9 @@ fun SimulatorScreen(
                 // Floating Zoom Controls (+ / % / - / Fit) at top-right of canvas
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = Color.White.copy(alpha = 0.92f),
-                    shadowElevation = 3.dp,
+                    color = LabCardTop.copy(alpha = 0.92f),
+                    border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.45f)),
+                    shadowElevation = 6.dp,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(10.dp)
@@ -1905,9 +1935,9 @@ private fun LiveInputsStrip(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFFF1F5F9))
+            .background(LabDockBg)
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1915,8 +1945,9 @@ private fun LiveInputsStrip(
             val state = inputs[part.id] ?: ComponentInputState()
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = Color.White,
-                border = BorderStroke(1.dp, CardBorder)
+                color = LabCardTop,
+                border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.45f)),
+                shadowElevation = 3.dp
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -2357,12 +2388,12 @@ private fun SerialMonitorPanel(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color.White)
+                .background(LabDockBg)
                 .clickable { onToggleExpand() }
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppIcon(AppIconType.TERMINAL, tint = ArduinoTeal, size = 16.dp)
+            AppIcon(AppIconType.TERMINAL, tint = NeonTeal, size = 16.dp)
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = if (serialText.isEmpty()) "Serial Monitor (Tap to expand)" else "Serial Monitor",
@@ -2396,25 +2427,25 @@ private fun SerialMonitorPanel(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
-                    color = if (serialText.isEmpty()) TextSecondary else Color(0xFF111827)
+                    color = if (serialText.isEmpty()) TextSecondary else NeonTeal
                 )
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color.White)
+                    .background(LabDockBg)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedTextField(
                     value = serialInput,
                     onValueChange = onSerialInputChange,
-                    placeholder = { Text("Send serial input...", fontSize = 12.sp) },
+                    placeholder = { Text("Send serial input...", fontSize = 12.sp, color = TextSecondary) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(onClick = onSendSerial) {
-                    AppIcon(AppIconType.SEND, tint = ArduinoTeal, size = 20.dp)
+                    AppIcon(AppIconType.SEND, tint = NeonTeal, size = 20.dp)
                 }
             }
         }

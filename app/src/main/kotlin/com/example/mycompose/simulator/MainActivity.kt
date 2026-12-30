@@ -6,8 +6,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -23,8 +27,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mycompose.simulator.data.CurriculumRepository
@@ -51,6 +57,10 @@ import com.example.mycompose.simulator.ui.screens.templateForBoard
 import com.example.mycompose.simulator.ui.theme.ArduinoTeal
 import com.example.mycompose.simulator.ui.theme.ArduinoTealLight
 import com.example.mycompose.simulator.ui.theme.ComposeEmptyActivityTheme
+import com.example.mycompose.simulator.ui.theme.LabBgTop
+import com.example.mycompose.simulator.ui.theme.LabDockBg
+import com.example.mycompose.simulator.ui.theme.NeonCyan
+import com.example.mycompose.simulator.ui.theme.NeonTeal
 import com.example.mycompose.simulator.ui.theme.TextSecondary
 
 class MainActivity : ComponentActivity() {
@@ -231,31 +241,50 @@ private fun ArduinoLabApp(store: UserProgressStore) {
         is AppRoute.Home -> {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
+                containerColor = LabBgTop,
                 bottomBar = {
-                    NavigationBar(containerColor = Color.White, tonalElevation = 4.dp) {
-                        BottomNavDest.entries.forEach { dest ->
-                            val selected = bottomTab == dest
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { bottomTab = dest },
-                                icon = {
-                                    AppIcon(
-                                        type = dest.icon,
-                                        tint = if (selected) ArduinoTeal else TextSecondary,
-                                        size = 21.dp
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.5.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            NeonCyan.copy(alpha = 0.55f),
+                                            ArduinoTeal.copy(alpha = 0.55f),
+                                            Color.Transparent
+                                        )
                                     )
-                                },
-                                label = {
-                                    Text(
-                                        text = dest.label,
-                                        fontSize = 11.sp,
-                                        color = if (selected) ArduinoTeal else TextSecondary
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    indicatorColor = ArduinoTealLight
                                 )
-                            )
+                        )
+                        NavigationBar(containerColor = LabDockBg, tonalElevation = 8.dp) {
+                            BottomNavDest.entries.forEach { dest ->
+                                val selected = bottomTab == dest
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { bottomTab = dest },
+                                    icon = {
+                                        AppIcon(
+                                            type = dest.icon,
+                                            tint = if (selected) NeonTeal else TextSecondary,
+                                            size = 21.dp
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = dest.label,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) NeonTeal else TextSecondary
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        indicatorColor = ArduinoTealLight.copy(alpha = 0.85f)
+                                    )
+                                )
+                            }
                         }
                     }
                 }

@@ -22,10 +22,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -40,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -49,9 +47,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mycompose.simulator.ui.components.ArduinoSyntaxVisualTransformation
+import com.example.mycompose.simulator.ui.components.Card3D
 import com.example.mycompose.simulator.ui.theme.ArduinoTeal
 import com.example.mycompose.simulator.ui.theme.CardBorder
-import com.example.mycompose.simulator.ui.theme.SimPurple
+import com.example.mycompose.simulator.ui.theme.CodeBg
+import com.example.mycompose.simulator.ui.theme.LabBgMid
+import com.example.mycompose.simulator.ui.theme.LabCardSocket
+import com.example.mycompose.simulator.ui.theme.LabCardTop
+import com.example.mycompose.simulator.ui.theme.LabDockBg
+import com.example.mycompose.simulator.ui.theme.NeonCyan
+import com.example.mycompose.simulator.ui.theme.NeonPurple
+import com.example.mycompose.simulator.ui.theme.NeonTeal
 import com.example.mycompose.simulator.ui.theme.TextPrimary
 import com.example.mycompose.simulator.ui.theme.TextSecondary
 
@@ -95,17 +101,17 @@ fun CodeEditorView(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(CodeBg)
     ) {
         TabRow(
             selectedTabIndex = subTab.ordinal,
-            containerColor = Color(0xFFF5F5F7),
-            contentColor = SimPurple,
+            containerColor = LabDockBg,
+            contentColor = NeonCyan,
             indicator = { tabPositions ->
                 TabRowDefaults.SecondaryIndicator(
                     modifier = Modifier.tabIndicatorOffset(tabPositions[subTab.ordinal]),
-                    color = SimPurple,
-                    height = 2.dp
+                    color = NeonCyan,
+                    height = 2.5.dp
                 )
             }
         ) {
@@ -117,8 +123,8 @@ fun CodeEditorView(
                         Text(
                             text = t.label,
                             fontSize = 12.sp,
-                            fontWeight = if (subTab == t) FontWeight.Bold else FontWeight.Normal,
-                            color = if (subTab == t) TextPrimary else TextSecondary
+                            fontWeight = if (subTab == t) FontWeight.Bold else FontWeight.Medium,
+                            color = if (subTab == t) NeonCyan else TextSecondary
                         )
                     }
                 )
@@ -127,13 +133,12 @@ fun CodeEditorView(
 
         when (subTab) {
             CodeSubTab.SKETCH -> {
-                // Quick insert snippet strip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFFF8FAFC))
+                        .background(LabBgMid)
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val snippets = if (isPy) {
@@ -156,16 +161,16 @@ fun CodeEditorView(
                     snippets.forEach { (label, snippet) ->
                         Surface(
                             onClick = { onSketchChange(sketchCode + "\n" + snippet) },
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color.White,
+                            shape = RoundedCornerShape(8.dp),
+                            color = LabCardTop,
                             border = BorderStroke(1.dp, CardBorder)
                         ) {
                             Text(
                                 text = label,
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
-                                color = ArduinoTeal,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                color = NeonTeal,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -196,12 +201,13 @@ fun CodeEditorView(
                     BasicTextField(
                         value = sketchCode,
                         onValueChange = onSketchChange,
+                        cursorBrush = SolidColor(NeonCyan),
                         visualTransformation = remember { ArduinoSyntaxVisualTransformation() },
                         textStyle = TextStyle(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp,
                             lineHeight = 20.sp,
-                            color = Color(0xFF0F172A)
+                            color = TextPrimary
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -225,18 +231,20 @@ fun CodeEditorView(
                             colors = ButtonDefaults.buttonColors(containerColor = ArduinoTeal),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text("Apply JSON", fontSize = 12.sp)
+                            Text("Apply JSON", fontSize = 12.sp, color = Color.White)
                         }
-                        OutlinedButton(
+                        Surface(
                             onClick = {
                                 clipboard.setText(AnnotatedString(editedJson))
                                 jsonStatus = "Copied diagram.json"
                             },
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(8.dp),
+                            color = LabCardTop,
+                            border = BorderStroke(1.dp, CardBorder)
                         ) {
-                            Text("Copy", fontSize = 12.sp)
+                            Text("Copy", fontSize = 12.sp, color = NeonCyan, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                         }
-                        OutlinedButton(
+                        Surface(
                             onClick = {
                                 val bundle = "// === sketch ===\n$sketchCode\n\n// === diagram.json ===\n$editedJson"
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -246,38 +254,48 @@ fun CodeEditorView(
                                 }
                                 context.startActivity(Intent.createChooser(sendIntent, "Export Project"))
                             },
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(8.dp),
+                            color = LabCardTop,
+                            border = BorderStroke(1.dp, CardBorder)
                         ) {
-                            Text("Share", fontSize = 12.sp)
+                            Text("Share", fontSize = 12.sp, color = NeonTeal, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                         }
                         jsonStatus?.let {
                             Text(
                                 text = it,
                                 fontSize = 11.sp,
-                                color = if (it.startsWith("Error")) Color(0xFFD32F2F) else ArduinoTeal
+                                color = if (it.startsWith("Error")) Color(0xFFF87171) else NeonTeal
                             )
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Box(
+                    Surface(
+                        color = LabCardSocket,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, CardBorder),
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .background(Color(0xFFF8FAFC), RoundedCornerShape(8.dp))
-                            .verticalScroll(rememberScrollState())
-                            .padding(10.dp)
                     ) {
-                        BasicTextField(
-                            value = editedJson,
-                            onValueChange = { editedJson = it },
-                            textStyle = TextStyle(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                lineHeight = 18.sp,
-                                color = Color(0xFF1E293B)
-                            ),
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(10.dp)
+                        ) {
+                            BasicTextField(
+                                value = editedJson,
+                                onValueChange = { editedJson = it },
+                                cursorBrush = SolidColor(NeonCyan),
+                                textStyle = TextStyle(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 12.sp,
+                                    lineHeight = 18.sp,
+                                    color = TextPrimary
+                                ),
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
             }
@@ -292,14 +310,12 @@ fun CodeEditorView(
                             text = "Built-in Offline Libraries (Pre-installed)",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = TextPrimary
+                            color = NeonCyan
                         )
                     }
                     items(builtinLibraries, key = { it.header }) { lib ->
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFFF8FAFC)),
-                            border = BorderStroke(1.dp, CardBorder),
-                            shape = RoundedCornerShape(10.dp),
+                        Card3D(
+                            accentColor = NeonPurple,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -308,21 +324,29 @@ fun CodeEditorView(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(lib.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextPrimary)
-                                    Text(lib.header, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = ArduinoTeal)
+                                    Text(lib.header, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = NeonTeal)
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(lib.description, fontSize = 12.sp, color = TextSecondary)
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
-                                OutlinedButton(
+                                Surface(
                                     onClick = {
                                         if (!sketchCode.contains(lib.snippet)) {
                                             onSketchChange("${lib.snippet}\n$sketchCode")
                                         }
                                         subTab = CodeSubTab.SKETCH
                                     },
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = ArduinoTeal.copy(alpha = 0.25f),
+                                    border = BorderStroke(1.dp, NeonTeal)
                                 ) {
-                                    Text("Include", fontSize = 12.sp, color = ArduinoTeal)
+                                    Text(
+                                        text = "Include",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
                                 }
                             }
                         }

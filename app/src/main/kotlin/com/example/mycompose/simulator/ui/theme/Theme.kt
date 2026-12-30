@@ -1,23 +1,23 @@
 package com.example.mycompose.simulator.ui.theme
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-private val AppColorScheme = lightColorScheme(
+private val AppColorScheme = darkColorScheme(
     primary = ArduinoTeal,
     onPrimary = Color.White,
     primaryContainer = ArduinoTealLight,
-    onPrimaryContainer = ArduinoTealDark,
-    secondary = ActionBlue,
-    onSecondary = Color.White,
-    tertiary = SimPurple,
-    background = SurfaceLight,
+    onPrimaryContainer = NeonTeal,
+    secondary = NeonCyan,
+    onSecondary = Color(0xFF04111E),
+    tertiary = NeonPurple,
+    background = LabBgTop,
     onBackground = TextPrimary,
-    surface = Color.White,
+    surface = LabCardTop,
     onSurface = TextPrimary,
-    surfaceVariant = Color(0xFFF1F5F9),
+    surfaceVariant = LabBgMid,
     onSurfaceVariant = TextSecondary,
     outline = CardBorder
 )

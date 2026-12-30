@@ -35,14 +35,14 @@ object ArduinoSyntaxHighlighter {
         "SSD1306_SWITCHCAPVCC", "A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7"
     )
 
-    private val keywordColor = Color(0xFF00838F)
-    private val builtinColor = Color(0xFF1565C0)
-    private val constantColor = Color(0xFF00897B)
-    private val preprocColor = Color(0xFF7B1FA2)
-    private val stringColor = Color(0xFF2E7D32)
-    private val numberColor = Color(0xFFE65100)
-    private val commentColor = Color(0xFF78909C)
-    private val defaultColor = Color(0xFF0F172A)
+    private val keywordColor = Color(0xFF22D3EE)
+    private val builtinColor = Color(0xFF60A5FA)
+    private val constantColor = Color(0xFF34D399)
+    private val preprocColor = Color(0xFFC084FC)
+    private val stringColor = Color(0xFF4ADE80)
+    private val numberColor = Color(0xFFFB923C)
+    private val commentColor = Color(0xFF64748B)
+    private val defaultColor = Color(0xFFE2E8F0)
 
     fun highlight(code: String): AnnotatedString = buildAnnotatedString {
         append(code)
