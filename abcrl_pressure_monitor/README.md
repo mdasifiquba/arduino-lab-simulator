@@ -3,8 +3,8 @@
 Bare-metal register-level pressure monitor built for the ATmega328P (Arduino Uno / Nano & Arduino Lab Simulator).
 
 ## 1. How to Run
-1. **In Arduino Lab Simulator:** Open **Project 13 (`proj_abcrl_pressure_node`)** or load via MCP (`arduino-lab-simulator`), then tap **Run** and vary the A0 potentiometer (`0–450 kPa`) while watching Serial Monitor and the D13 Alarm LED / D8 Buzzer.
-2. **On Real Hardware / avr-gcc:** Flash `firmware.c` onto an ATmega328P (`16 MHz` / `3.3 V 8 MHz` with `UBRR0L = 51` at `8 MHz`), connect a potentiometer across `VCC–GND` with wiper to `A0`, LED+220Ω on `D13 (PB5)`, buzzer on `D8 (PB0)`, and run:
+1. **In Arduino Lab Simulator:** Open **Project 13 (`proj_abcrl_pressure_node`)** or load via MCP (`arduino-lab-simulator`), then tap **Run** and vary the A0 potentiometer (`0–450 kPa`) while watching the **128x64 I2C OLED screen** (`PRESSURE 0-450`, live mapped `kPa`, `0–450` bar with `180 kPa` threshold marker, and alarm status), Serial Monitor (`[UART 8B]`), and D13 Alarm LED / D8 Buzzer.
+2. **On Real Hardware / avr-gcc:** Flash `firmware.c` onto an ATmega328P (`16 MHz` / `3.3 V 8 MHz` with `UBRR0L = 51` at `8 MHz`), connect a potentiometer across `VCC–GND` with wiper to `A0`, SSD1306 OLED (`0x3C`) on `A4/A5` (`SDA/SCL`), LED+220Ω on `D13 (PB5)`, buzzer on `D8 (PB0)`, and run:
    ```bash
    python3 receiver.py --port /dev/ttyUSB0 --baud 9600
    # Or run offline verification:

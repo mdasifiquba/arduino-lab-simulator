@@ -1630,14 +1630,15 @@ object CurriculumRepository {
                 materials = listOf(
                     "Arduino Uno (ATmega328P)",
                     "Potentiometer (0–450 kPa Sensor Sim)",
+                    "OLED Display SSD1306 (128x64 I2C)",
                     "Red Alarm LED + 220Ω Resistor",
                     "Piezo Alarm Buzzer"
                 ),
-                overview = "Bare-metal register-level pressure monitor node meeting all ABCRL specs: samples A0 via ADMUX/ADCSRA at 1 Hz using WDT power-down sleep (ISR WDT_vect + SMCR), sends an 8-byte CRC-8 UART packet via UDR0 every 30s or immediately on <180 kPa / >20 kPa drop, and clears low alarm only >190 kPa.",
-                wiringNotes = "Potentiometer -> 5V, GND.1, A0 (ADC0) • Alarm LED + 220Ω Resistor -> PB5 (D13) • Alarm Buzzer -> PB0 (D8) & GND.1.",
-                workingPrinciple = "Zero Arduino core calls (no analogRead/delay/Serial). Uses WDTCSR 1s interrupt wake from SLEEP_MODE_PWR_DOWN, gates ADC/UART via PRR & ADEN, frames [0xAA, ID, P_H, P_L, FLAGS, SEQ, DROP, CRC8], and checks TXC0 before sleep.",
+                overview = "Bare-metal register-level pressure monitor node meeting all ABCRL specs: samples A0 via ADMUX/ADCSRA at 1 Hz using WDT power-down sleep, maps 0–450 kPa onto SSD1306 OLED directly over ATmega328P TWI (I2C) registers, sends an 8-byte CRC-8 UART packet every 30s or immediately on <180 kPa / >20 kPa drop, and clears low alarm only >190 kPa.",
+                wiringNotes = "Potentiometer -> 5V, GND.1, A0 • OLED SSD1306 -> 5V, GND.1, SDA->A4, SCL->A5 • Alarm LED + 220Ω -> D13 (PB5) • Alarm Buzzer -> D8 (PB0).",
+                workingPrinciple = "Zero Arduino core calls (no analogRead/delay/Serial/Wire/Adafruit). Uses WDTCSR 1s interrupt wake, ADCSRA ADC0 sampling, TWBR/TWCR/TWDR I2C OLED pressure bar & status rendering, UDR0 8-byte CRC-8 telemetry, and TXC0 flush before sleep.",
                 buildSteps = listOf(
-                    BuildStep(1, "Wire Simulated Pressure Sensor", "Connect Potentiometer VCC->5V, GND->GND.1, SIG->A0 (ADC0, 0..450 kPa).", listOf("w1", "w2", "w3")),
+                    BuildStep(1, "Wire Pressure Pot & I2C OLED Screen", "Connect Potentiometer to 5V/GND/A0 and OLED SSD1306 VCC->5V, GND->GND, SDA->A4, SCL->A5.", listOf("w1", "w2", "w3", "w9", "w10", "w11", "w12")),
                     BuildStep(2, "Wire Alarm LED + Resistor & Buzzer", "Connect Pin 13 (PB5)->220Ω Resistor->LED->GND and Pin 8 (PB0)->Buzzer->GND.", listOf("w4", "w5", "w6", "w7", "w8"))
                 ),
                 sketchCode = """
@@ -1662,6 +1663,167 @@ object CurriculumRepository {
 
                     ISR(WDT_vect) {
                       wdt_fired = 1;
+                    }
+
+                    uint8_t pick5(uint8_t col, uint8_t c0, uint8_t c1, uint8_t c2, uint8_t c3, uint8_t c4) {
+                      if (col == 0) return c0;
+                      if (col == 1) return c1;
+                      if (col == 2) return c2;
+                      if (col == 3) return c3;
+                      return c4;
+                    }
+
+                    uint8_t font5x7_col(uint8_t ch, uint8_t col) {
+                      switch (ch) {
+                        case '0': return pick5(col, 0x3E, 0x51, 0x49, 0x45, 0x3E);
+                        case '1': return pick5(col, 0x00, 0x42, 0x7F, 0x40, 0x00);
+                        case '2': return pick5(col, 0x42, 0x61, 0x51, 0x49, 0x46);
+                        case '3': return pick5(col, 0x21, 0x41, 0x45, 0x4B, 0x31);
+                        case '4': return pick5(col, 0x18, 0x14, 0x12, 0x7F, 0x10);
+                        case '5': return pick5(col, 0x27, 0x45, 0x45, 0x45, 0x39);
+                        case '6': return pick5(col, 0x3C, 0x4A, 0x49, 0x49, 0x30);
+                        case '7': return pick5(col, 0x01, 0x71, 0x09, 0x05, 0x03);
+                        case '8': return pick5(col, 0x36, 0x49, 0x49, 0x49, 0x36);
+                        case '9': return pick5(col, 0x06, 0x49, 0x49, 0x29, 0x1E);
+                        case 'A': return pick5(col, 0x7E, 0x11, 0x11, 0x11, 0x7E);
+                        case 'C': return pick5(col, 0x3E, 0x41, 0x41, 0x41, 0x22);
+                        case 'D': return pick5(col, 0x7F, 0x41, 0x41, 0x22, 0x1C);
+                        case 'E': return pick5(col, 0x7F, 0x49, 0x49, 0x49, 0x41);
+                        case 'H': return pick5(col, 0x7F, 0x08, 0x08, 0x08, 0x7F);
+                        case 'I': return pick5(col, 0x00, 0x41, 0x7F, 0x41, 0x00);
+                        case 'K': return pick5(col, 0x7F, 0x08, 0x14, 0x22, 0x41);
+                        case 'L': return pick5(col, 0x7F, 0x40, 0x40, 0x40, 0x40);
+                        case 'M': return pick5(col, 0x7F, 0x02, 0x0C, 0x02, 0x7F);
+                        case 'N': return pick5(col, 0x7F, 0x04, 0x08, 0x10, 0x7F);
+                        case 'O': return pick5(col, 0x3E, 0x41, 0x41, 0x41, 0x3E);
+                        case 'P': return pick5(col, 0x7F, 0x09, 0x09, 0x09, 0x06);
+                        case 'R': return pick5(col, 0x7F, 0x09, 0x19, 0x29, 0x46);
+                        case 'S': return pick5(col, 0x46, 0x49, 0x49, 0x49, 0x31);
+                        case 'T': return pick5(col, 0x01, 0x01, 0x7F, 0x01, 0x01);
+                        case 'U': return pick5(col, 0x3F, 0x40, 0x40, 0x40, 0x3F);
+                        case 'W': return pick5(col, 0x3F, 0x40, 0x38, 0x40, 0x3F);
+                        case ':': return pick5(col, 0x00, 0x36, 0x36, 0x00, 0x00);
+                        case '-': return pick5(col, 0x08, 0x08, 0x08, 0x08, 0x08);
+                        case '<': return pick5(col, 0x08, 0x14, 0x22, 0x41, 0x00);
+                        case '>': return pick5(col, 0x41, 0x22, 0x14, 0x08, 0x00);
+                        case '|': return pick5(col, 0x00, 0x00, 0x7F, 0x00, 0x00);
+                        default:  return 0x00;
+                      }
+                    }
+
+                    void twi_start(uint8_t sla_w) {
+                      TWCR = (1 << TWINT) | (1 << TWSTA) | (1 << TWEN);
+                      while (!(TWCR & (1 << TWINT)));
+                      TWDR = sla_w;
+                      TWCR = (1 << TWINT) | (1 << TWEN);
+                      while (!(TWCR & (1 << TWINT)));
+                    }
+
+                    void twi_write(uint8_t data) {
+                      TWDR = data;
+                      TWCR = (1 << TWINT) | (1 << TWEN);
+                      while (!(TWCR & (1 << TWINT)));
+                    }
+
+                    void twi_stop(void) {
+                      TWCR = (1 << TWINT) | (1 << TWSTO) | (1 << TWEN);
+                    }
+
+                    void oled_set_page_col(uint8_t page, uint8_t col) {
+                      twi_start(0x78);
+                      twi_write(0x00);
+                      twi_write(0x21); twi_write(col); twi_write(127);
+                      twi_write(0x22); twi_write(page); twi_write(page);
+                      twi_stop();
+                    }
+
+                    void oled_putc_stream(uint8_t ch) {
+                      for (uint8_t c = 0; c < 5; c++) {
+                        twi_write(font5x7_col(ch, c));
+                      }
+                      twi_write(0x00);
+                    }
+
+                    void oled_pad_to_end(uint8_t chars_written) {
+                      uint8_t rem = 128 - (chars_written * 6);
+                      for (uint8_t i = 0; i < rem; i++) twi_write(0x00);
+                    }
+
+                    void oled_init_and_header(void) {
+                      PRR &= ~(1 << PRTWI);
+                      TWSR = 0x00;
+                      TWBR = 12;
+                      twi_start(0x78);
+                      twi_write(0x00);
+                      twi_write(0xAE); twi_write(0x20); twi_write(0x00);
+                      twi_write(0x8D); twi_write(0x14); twi_write(0xAF);
+                      twi_stop();
+
+                      oled_set_page_col(0, 0);
+                      twi_start(0x78); twi_write(0x40);
+                      oled_putc_stream('P'); oled_putc_stream('R'); oled_putc_stream('E'); oled_putc_stream('S');
+                      oled_putc_stream('S'); oled_putc_stream('U'); oled_putc_stream('R'); oled_putc_stream('E');
+                      oled_putc_stream(' '); oled_putc_stream('0'); oled_putc_stream('-'); oled_putc_stream('4');
+                      oled_putc_stream('5'); oled_putc_stream('0');
+                      oled_pad_to_end(14);
+                      twi_stop();
+                    }
+
+                    void oled_update_screen(uint16_t cur_p, uint8_t low_alarm, uint8_t rapid_drop) {
+                      PRR &= ~(1 << PRTWI);
+                      uint8_t d2 = '0' + (cur_p / 100);
+                      uint8_t d1 = '0' + ((cur_p / 10) % 10);
+                      uint8_t d0 = '0' + (cur_p % 10);
+                      oled_set_page_col(2, 0);
+                      twi_start(0x78); twi_write(0x40);
+                      oled_putc_stream('P'); oled_putc_stream(':'); oled_putc_stream(' ');
+                      oled_putc_stream(d2); oled_putc_stream(d1); oled_putc_stream(d0);
+                      oled_putc_stream(' '); oled_putc_stream('K'); oled_putc_stream('P'); oled_putc_stream('A');
+                      oled_pad_to_end(10);
+                      twi_stop();
+
+                      uint8_t fill_col = 2 + ((cur_p * 124) / 450);
+                      oled_set_page_col(4, 0);
+                      twi_start(0x78); twi_write(0x40);
+                      for (uint8_t x = 0; x < 128; x++) {
+                        if (x == 0 || x == 127) twi_write(0x7E);
+                        else if (x == 51) twi_write(0xFF);
+                        else if (x <= fill_col && x >= 2) twi_write(0x7E);
+                        else twi_write(0x42);
+                      }
+                      twi_stop();
+
+                      oled_set_page_col(6, 0);
+                      twi_start(0x78); twi_write(0x40);
+                      if (rapid_drop) {
+                        oled_putc_stream('A'); oled_putc_stream('L'); oled_putc_stream('A'); oled_putc_stream('R');
+                        oled_putc_stream('M'); oled_putc_stream(':'); oled_putc_stream(' '); oled_putc_stream('D');
+                        oled_putc_stream('R'); oled_putc_stream('O'); oled_putc_stream('P'); oled_putc_stream('>');
+                        oled_putc_stream('2'); oled_putc_stream('0');
+                        oled_pad_to_end(14);
+                      } else if (low_alarm) {
+                        if (cur_p >= LOW_ALARM_KPA) {
+                          oled_putc_stream('H'); oled_putc_stream('O'); oled_putc_stream('L'); oled_putc_stream('D');
+                          oled_putc_stream(' '); oled_putc_stream('C'); oled_putc_stream('L'); oled_putc_stream('R');
+                          oled_putc_stream(' '); oled_putc_stream('>'); oled_putc_stream('1'); oled_putc_stream('9');
+                          oled_putc_stream('0'); oled_putc_stream(' ');
+                          oled_pad_to_end(14);
+                        } else {
+                          oled_putc_stream('A'); oled_putc_stream('L'); oled_putc_stream('A'); oled_putc_stream('R');
+                          oled_putc_stream('M'); oled_putc_stream(':'); oled_putc_stream(' '); oled_putc_stream('L');
+                          oled_putc_stream('O'); oled_putc_stream('W'); oled_putc_stream('<'); oled_putc_stream('1');
+                          oled_putc_stream('8'); oled_putc_stream('0');
+                          oled_pad_to_end(14);
+                        }
+                      } else {
+                        oled_putc_stream('S'); oled_putc_stream('T'); oled_putc_stream('A'); oled_putc_stream('T');
+                        oled_putc_stream('U'); oled_putc_stream('S'); oled_putc_stream(':'); oled_putc_stream(' ');
+                        oled_putc_stream('O'); oled_putc_stream('K'); oled_putc_stream(' '); oled_putc_stream('W');
+                        oled_putc_stream('D'); oled_putc_stream('T');
+                        oled_pad_to_end(14);
+                      }
+                      twi_stop();
+                      PRR |= (1 << PRTWI);
                     }
 
                     uint8_t crc8_compute(void) {
@@ -1731,7 +1893,7 @@ object CurriculumRepository {
                     }
 
                     void enter_power_down(void) {
-                      PRR |= (1 << PRUSART0);
+                      PRR |= (1 << PRUSART0) | (1 << PRTWI);
                       set_sleep_mode(SLEEP_MODE_PWR_DOWN);
                       sleep_enable();
                       sleep_bod_disable();
@@ -1743,7 +1905,10 @@ object CurriculumRepository {
                     int main(void) {
                       DDRB |= (1 << PB5) | (1 << PB0);
                       PORTB &= ~((1 << PB5) | (1 << PB0));
+                      PRR |= (1 << PRSPI) | (1 << PRTIM0) | (1 << PRTIM1) | (1 << PRTIM2);
+
                       uart_init_9600();
+                      oled_init_and_header();
                       wdt_init_1s();
 
                       uint16_t raw0 = adc_read_a0();
@@ -1752,6 +1917,8 @@ object CurriculumRepository {
                       uint8_t sec_cnt = 0;
                       uint8_t seq = 0;
 
+                      if (low_alarm) PORTB |= (1 << PB5) | (1 << PB0);
+                      oled_update_screen(prev_p, low_alarm, 0);
                       uint8_t init_flags = low_alarm ? FLAG_LOW_PRESS : FLAG_HEARTBEAT;
                       uart_send_packet(prev_p, init_flags, seq++, 0);
 
@@ -1778,6 +1945,8 @@ object CurriculumRepository {
                           PORTB &= ~((1 << PB5) | (1 << PB0));
                         }
 
+                        oled_update_screen(cur_p, low_alarm, rapid_drop);
+
                         if (low_alarm || rapid_drop || sec_cnt >= REPORT_SEC) {
                           uint8_t flags = 0;
                           if (low_alarm) flags |= FLAG_LOW_PRESS;
@@ -1795,11 +1964,12 @@ object CurriculumRepository {
                 """.trimIndent(),
                 diagram = CircuitDiagram(
                     parts = listOf(
-                        CircuitComponent("uno", ComponentType.ARDUINO_UNO, 120f, 150f),
-                        CircuitComponent("pot1", ComponentType.POTENTIOMETER, 20f, 290f),
-                        CircuitComponent("res1", ComponentType.RESISTOR, 240f, 75f, attrs = mapOf("value" to "220")),
-                        CircuitComponent("led1", ComponentType.LED, 290f, 25f, attrs = mapOf("color" to "red")),
-                        CircuitComponent("buz1", ComponentType.BUZZER, 355f, 70f)
+                        CircuitComponent("uno", ComponentType.ARDUINO_UNO, 120f, 160f),
+                        CircuitComponent("pot1", ComponentType.POTENTIOMETER, 15f, 300f),
+                        CircuitComponent("oled1", ComponentType.OLED_SSD1306, 360f, 210f),
+                        CircuitComponent("res1", ComponentType.RESISTOR, 240f, 80f, attrs = mapOf("value" to "220")),
+                        CircuitComponent("led1", ComponentType.LED, 295f, 25f, attrs = mapOf("color" to "red")),
+                        CircuitComponent("buz1", ComponentType.BUZZER, 365f, 70f)
                     ),
                     wires = listOf(
                         WireConnection("w1", "pot1", "VCC", "uno", "5V", "red"),
@@ -1809,7 +1979,11 @@ object CurriculumRepository {
                         WireConnection("w5", "res1", "2", "led1", "A", "red"),
                         WireConnection("w6", "led1", "C", "uno", "GND.1", "black"),
                         WireConnection("w7", "uno", "8", "buz1", "2", "orange"),
-                        WireConnection("w8", "buz1", "1", "uno", "GND.1", "black")
+                        WireConnection("w8", "buz1", "1", "uno", "GND.1", "black"),
+                        WireConnection("w9", "oled1", "VCC", "uno", "5V", "red"),
+                        WireConnection("w10", "oled1", "GND", "uno", "GND.1", "black"),
+                        WireConnection("w11", "oled1", "SDA", "uno", "A4", "cyan"),
+                        WireConnection("w12", "oled1", "SCL", "uno", "A5", "blue")
                     )
                 ),
                 previewComponent = ComponentType.POTENTIOMETER

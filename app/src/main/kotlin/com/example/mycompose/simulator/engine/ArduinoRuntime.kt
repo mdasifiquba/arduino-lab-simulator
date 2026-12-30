@@ -368,6 +368,15 @@ class ArduinoRuntime(
     private val interrupts = mutableMapOf<Int, InterruptHook>()
     private val avrRegs = mutableMapOf<String, Long>()
     private val uartTxPacketBuf = mutableListOf<Int>()
+    private val twiBuf = mutableListOf<Int>()
+    private val ssd1306Ram = IntArray(8 * 128)
+    private var ssdMemMode = 0
+    private var ssdColStart = 0
+    private var ssdColEnd = 127
+    private var ssdPageStart = 0
+    private var ssdPageEnd = 7
+    private var ssdCurCol = 0
+    private var ssdCurPage = 0
     private var globalInterruptsEnabled = true
     private var stmtBudget = 0
     @Volatile
@@ -392,6 +401,7 @@ class ArduinoRuntime(
             "PB0" to 0L, "PB1" to 1L, "PB2" to 2L, "PB3" to 3L, "PB4" to 4L, "PB5" to 5L,
             "PC0" to 0L, "PC1" to 1L, "PC2" to 2L, "PC3" to 3L, "PC4" to 4L, "PC5" to 5L,
             "PD0" to 0L, "PD1" to 1L, "PD2" to 2L, "PD3" to 3L, "PD4" to 4L, "PD5" to 5L, "PD6" to 6L, "PD7" to 7L,
+            "TWINT" to 7L, "TWEA" to 6L, "TWSTA" to 5L, "TWSTO" to 4L, "TWWC" to 3L, "TWEN" to 2L, "TWIE" to 0L, "TWPS1" to 1L, "TWPS0" to 0L,
             "SLEEP_MODE_IDLE" to 0L, "SLEEP_MODE_PWR_DOWN" to 2L,
             "WDTO_1S" to 6L, "WDTO_2S" to 7L, "WDTO_4S" to 8L, "WDTO_8S" to 9L
         )
@@ -492,6 +502,7 @@ class ArduinoRuntime(
             "PB0" to 0L, "PB1" to 1L, "PB2" to 2L, "PB3" to 3L, "PB4" to 4L, "PB5" to 5L,
             "PC0" to 0L, "PC1" to 1L, "PC2" to 2L, "PC3" to 3L, "PC4" to 4L, "PC5" to 5L,
             "PD0" to 0L, "PD1" to 1L, "PD2" to 2L, "PD3" to 3L, "PD4" to 4L, "PD5" to 5L, "PD6" to 6L, "PD7" to 7L,
+            "TWINT" to 7L, "TWEA" to 6L, "TWSTA" to 5L, "TWSTO" to 4L, "TWWC" to 3L, "TWEN" to 2L, "TWIE" to 0L, "TWPS1" to 1L, "TWPS0" to 0L,
             "SLEEP_MODE_IDLE" to 0L, "SLEEP_MODE_PWR_DOWN" to 2L,
             "WDTO_1S" to 6L, "WDTO_2S" to 7L, "WDTO_4S" to 8L, "WDTO_8S" to 9L
         )
@@ -1467,8 +1478,10 @@ class ArduinoRuntime(
 
     private fun readAvrRegister(name: String): Long? = when (name) {
         "UCSR0A" -> (avrRegs["UCSR0A"] ?: 0L) or (1L shl 5) or (1L shl 6)
+        "TWCR" -> (avrRegs["TWCR"] ?: 0L) or (1L shl 7)
         "ADMUX", "ADCSRA", "ADCL", "ADCH", "ADC", "ADCW",
         "UCSR0B", "UCSR0C", "UBRR0H", "UBRR0L", "UDR0",
+        "TWBR", "TWSR", "TWDR",
         "WDTCSR", "MCUSR", "SMCR", "PRR",
         "DDRB", "PORTB", "PINB", "DDRD", "PORTD", "PIND", "DDRC", "PORTC", "PINC" ->
             avrRegs[name] ?: 0L
@@ -1548,6 +1561,34 @@ class ArduinoRuntime(
                 }
                 return true
             }
+            "TWBR", "TWSR", "TWDR" -> {
+                avrRegs[name] = masked
+                return true
+            }
+            "TWCR" -> {
+                avrRegs["TWCR"] = masked or (1L shl 7)
+                if ((masked and (1L shl 7)) != 0L && (masked and (1L shl 2)) != 0L) {
+                    val isStart = (masked and (1L shl 5)) != 0L
+                    val isStop = (masked and (1L shl 4)) != 0L
+                    when {
+                        isStart -> {
+                            twiBuf.clear()
+                            avrRegs["TWSR"] = 0x08L
+                        }
+                        isStop -> {
+                            flushTwiFrame()
+                            twiBuf.clear()
+                            avrRegs["TWSR"] = 0xF8L
+                        }
+                        else -> {
+                            val b = (avrRegs["TWDR"] ?: 0L).toInt() and 0xFF
+                            twiBuf.add(b)
+                            avrRegs["TWSR"] = if (twiBuf.size == 1) 0x18L else 0x28L
+                        }
+                    }
+                }
+                return true
+            }
             "UCSR0A", "UCSR0B", "UCSR0C", "UBRR0H", "UBRR0L",
             "WDTCSR", "MCUSR", "SMCR", "PRR", "DDRC", "PORTC" -> {
                 avrRegs[name] = masked
@@ -1555,6 +1596,84 @@ class ArduinoRuntime(
             }
             else -> return false
         }
+    }
+
+    private fun flushTwiFrame() {
+        if (twiBuf.size < 2) return
+        val addr = twiBuf[0]
+        if (addr != 0x78 && addr != 0x7A) return // SSD1306 I2C 0x3C / 0x3D write address
+        hardware.i2cActive = true
+        val ctrl = twiBuf[1]
+        if (ctrl == 0x00) {
+            var i = 2
+            while (i < twiBuf.size) {
+                val cmd = twiBuf[i++]
+                when (cmd) {
+                    0x20 -> if (i < twiBuf.size) ssdMemMode = twiBuf[i++] and 0x03
+                    0x21 -> if (i + 1 < twiBuf.size) {
+                        ssdColStart = twiBuf[i++].coerceIn(0, 127)
+                        ssdColEnd = twiBuf[i++].coerceIn(0, 127)
+                        ssdCurCol = ssdColStart
+                    }
+                    0x22 -> if (i + 1 < twiBuf.size) {
+                        ssdPageStart = twiBuf[i++].coerceIn(0, 7)
+                        ssdPageEnd = twiBuf[i++].coerceIn(0, 7)
+                        ssdCurPage = ssdPageStart
+                    }
+                    0x8D, 0xD5, 0xA8, 0xD3, 0xDA, 0x81, 0xD9, 0xDB -> if (i < twiBuf.size) i++
+                    0xAF -> hardware.oledBegin(128, 64)
+                    0xAE -> {
+                        hardware.oledClear()
+                        hardware.oledDisplay()
+                        onSyncState()
+                    }
+                    in 0x00..0x0F -> ssdCurCol = (ssdCurCol and 0xF0) or (cmd and 0x0F)
+                    in 0x10..0x1F -> ssdCurCol = (ssdCurCol and 0x0F) or ((cmd and 0x0F) shl 4)
+                    in 0xB0..0xB7 -> ssdCurPage = cmd and 0x07
+                }
+            }
+        } else if (ctrl == 0x40) {
+            for (k in 2 until twiBuf.size) {
+                val p = ssdCurPage.coerceIn(0, 7)
+                val c = ssdCurCol.coerceIn(0, 127)
+                ssd1306Ram[p * 128 + c] = twiBuf[k] and 0xFF
+                ssdCurCol++
+                if (ssdCurCol > ssdColEnd || ssdCurCol > 127) {
+                    ssdCurCol = ssdColStart
+                    if (ssdMemMode != 2) {
+                        ssdCurPage++
+                        if (ssdCurPage > ssdPageEnd || ssdCurPage > 7) {
+                            ssdCurPage = ssdPageStart
+                        }
+                    }
+                }
+            }
+            flushSsd1306ToOled()
+        }
+    }
+
+    private fun flushSsd1306ToOled() {
+        hardware.oledClear()
+        for (y in 0 until 64) {
+            val page = y ushr 3
+            val bitMask = 1 shl (y and 7)
+            val rowOffset = page * 128
+            var runStart = -1
+            for (x in 0 until 128) {
+                val on = (ssd1306Ram[rowOffset + x] and bitMask) != 0
+                if (on && runStart < 0) {
+                    runStart = x
+                } else if (!on && runStart >= 0) {
+                    hardware.oledAddShape(OledDrawCmd.Rect(runStart, y, x - runStart, 1, filled = true))
+                    runStart = -1
+                }
+            }
+            if (runStart >= 0) {
+                hardware.oledAddShape(OledDrawCmd.Rect(runStart, y, 128 - runStart, 1, filled = true))
+            }
+        }
+        hardware.oledDisplay()
+        onSyncState()
     }
 
     private fun setVar(name: String, value: Any?) {
