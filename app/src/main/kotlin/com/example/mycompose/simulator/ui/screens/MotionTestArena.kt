@@ -27,6 +27,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -689,14 +690,27 @@ fun MotionTestArena(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
+                val arenaTitle = when {
+                    !is3DView -> "2D Tactical Map"
+                    mode == ArenaVehicleMode.BENCH -> "3D Hardware Workbench"
+                    mode == ArenaVehicleMode.AIR_TANK -> "3D Air Pipeline Studio"
+                    mode == ArenaVehicleMode.ARM -> "3D Robotic Arm"
+                    else -> "3D Proving Ground"
+                }
+                val arenaSub = when (mode) {
+                    ArenaVehicleMode.BENCH -> "${diagram.parts.size} Parts • ${diagram.wires.size} 3D Wires"
+                    ArenaVehicleMode.AIR_TANK -> "See-Through Pipe • Live Display • Buzzer"
+                    ArenaVehicleMode.ARM -> "Servo & Stepper Kinematics"
+                    else -> "16m × 16m Arena • ${if (manualPlay) "Manual Pad" else "Arduino Auto"}"
+                }
                 Text(
-                    text = if (is3DView) "3D Proving Ground" else "2D Tactical Map",
+                    text = arenaTitle,
                     color = p.accentTeal,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "16m × 16m Arena • ${if (manualPlay) "Manual Pad" else "Arduino Auto"}",
+                    text = arenaSub,
                     color = p.textSecondary,
                     fontSize = 10.sp
                 )
@@ -1758,6 +1772,11 @@ fun MotionTestArena(
                                                 value = st.distanceCm,
                                                 onValueChange = { onUpdatePartInput(part.id, st.copy(distanceCm = it)) },
                                                 valueRange = 5f..250f,
+                                                colors = SliderDefaults.colors(
+                                                    thumbColor = Color(0xFF38BDF8),
+                                                    activeTrackColor = Color(0xFF14B8A6),
+                                                    inactiveTrackColor = Color(0xFF1E293B)
+                                                ),
                                                 modifier = Modifier.height(20.dp)
                                             )
                                         }
@@ -1774,6 +1793,11 @@ fun MotionTestArena(
                                             Slider(
                                                 value = st.analogLevel,
                                                 onValueChange = { onUpdatePartInput(part.id, st.copy(analogLevel = it)) },
+                                                colors = SliderDefaults.colors(
+                                                    thumbColor = Color(0xFF2DD4BF),
+                                                    activeTrackColor = Color(0xFF14B8A6),
+                                                    inactiveTrackColor = Color(0xFF1E293B)
+                                                ),
                                                 modifier = Modifier.height(20.dp)
                                             )
                                         }
@@ -1812,6 +1836,11 @@ fun MotionTestArena(
                             Slider(
                                 value = curInput.analogLevel,
                                 onValueChange = { onUpdatePartInput(pressurePart.id, curInput.copy(analogLevel = it)) },
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color(0xFF38BDF8),
+                                    activeTrackColor = Color(0xFF14B8A6),
+                                    inactiveTrackColor = Color(0xFF1E293B)
+                                ),
                                 modifier = Modifier.height(22.dp)
                             )
                         }

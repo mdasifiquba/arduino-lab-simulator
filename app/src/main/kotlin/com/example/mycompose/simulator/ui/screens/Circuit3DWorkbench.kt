@@ -54,6 +54,45 @@ internal fun DrawScope.renderCircuit3DWorkbench(
         return wx to wy
     }
 
+    fun addLitCylinder(
+        out: MutableList<SceneQuad>,
+        center: Vec3,
+        radius: Float,
+        halfHeight: Float,
+        topColor: Color,
+        sideColor: Color,
+        camTarget2: Vec3,
+        segs: Int = 8,
+        edgeColor: Color? = Color(0x44FFFFFF),
+        applyLighting: Boolean = true
+    ) {
+        val topPts = mutableListOf<ProjPt>()
+        val step = (2.0 * PI) / segs
+        for (i in 0 until segs) {
+            val a0 = i * step
+            val a1 = (i + 1) * step
+            val x0 = center.x + cos(a0).toFloat() * radius
+            val y0 = center.y + sin(a0).toFloat() * radius
+            val x1 = center.x + cos(a1).toFloat() * radius
+            val y1 = center.y + sin(a1).toFloat() * radius
+            val zb = center.z - halfHeight
+            val zt = center.z + halfHeight
+            addLitQuad(
+                out,
+                Vec3(x0, y0, zb), Vec3(x1, y1, zb), Vec3(x1, y1, zt), Vec3(x0, y0, zt),
+                sideColor, camTarget2, w, h, yawDeg, pitchDeg, camDist,
+                stroke = edgeColor, applyLighting = applyLighting
+            )
+            val ptTop = project3D(Vec3(x0, y0, zt), camTarget2, w, h, yawDeg, pitchDeg, camDist)
+            topPts += ptTop
+        }
+        if (topPts.size >= 3 && topPts.all { it.valid }) {
+            val avgD = topPts.map { it.depth }.average().toFloat() - 0.002f
+            val col = if (applyLighting) shadeColor(topColor, Vec3(0f, 0f, 1f)) else topColor
+            out += SceneQuad(topPts, avgD, col, edgeColor)
+        }
+    }
+
     // 1. ESD Anti-Static Electronics Lab Mat + Grid
     val matHalfW = ((maxX - minX) * worldScale * 0.5f + 0.34f).coerceAtLeast(1.15f)
     val matHalfH = ((maxY - minY) * worldScale * 0.5f + 0.28f).coerceAtLeast(0.88f)
@@ -133,18 +172,45 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                     Color(0xFF1E293B), Color(0xFF020617), Color(0xFF0F172A),
                     camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0x4494A3B8)
                 )
-                // Dual Female Pin Header Rails
+                // Dual Female Pin Header Rails + Gold Pin Sockets
                 addLitBox(sceneQuads, pLocal(+hx * 0.06f, +hy * 0.84f, 0.048f), Vec3(hx * 0.72f, 0.024f, 0.015f), rot, Color(0xFF1E293B), Color(0xFF020617), Color(0xFF0F172A), camTarget, w, h, yawDeg, pitchDeg, camDist)
                 addLitBox(sceneQuads, pLocal(+hx * 0.06f, -hy * 0.84f, 0.048f), Vec3(hx * 0.68f, 0.024f, 0.015f), rot, Color(0xFF1E293B), Color(0xFF020617), Color(0xFF0F172A), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                // Red RESET Tactile Button + Silver 16MHz Crystal + Voltage Regulator
+                addLitCylinder(sceneQuads, pLocal(-hx * 0.74f, +hy * 0.76f, 0.056f), 0.022f, 0.014f, Color(0xFFEF4444), Color(0xFF991B1B), camTarget)
+                addLitBox(sceneQuads, pLocal(-hx * 0.35f, +hy * 0.16f, 0.048f), Vec3(0.036f, 0.016f, 0.010f), rot, Color(0xFFE2E8F0), Color(0xFF64748B), Color(0xFF94A3B8), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                addLitBox(sceneQuads, pLocal(-hx * 0.56f, -hy * 0.25f, 0.048f), Vec3(0.026f, 0.026f, 0.012f), rot, Color(0xFF334155), Color(0xFF0F172A), Color(0xFF1E293B), camTarget, w, h, yawDeg, pitchDeg, camDist)
 
-                // Live Power & Built-in LEDs (ON green + Pin 13 amber)
+                // Live Power & Built-in LEDs + Gold Pin Headers + PCB Label
                 postEffects += {
+                    for (pIdx in -5..5) {
+                        val pxOff = pIdx * (hx * 0.11f) + hx * 0.06f
+                        val topPin = project3D(pLocal(pxOff, +hy * 0.84f, 0.065f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                        if (topPin.valid) drawCircle(Color(0xFFFACC15), 2.1f, topPin.pt)
+                        val botPin = project3D(pLocal(pxOff, -hy * 0.84f, 0.065f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                        if (botPin.valid) drawCircle(Color(0xFFFACC15), 2.1f, botPin.pt)
+                    }
                     val pOn = project3D(pLocal(+hx * 0.55f, +hy * 0.45f, 0.048f), camTarget, w, h, yawDeg, pitchDeg, camDist)
                     if (pOn.valid) drawCircle(if (isRunning) Color(0xFF22C55E) else Color(0xFF065F46), 4.5f, pOn.pt)
                     val pL = project3D(pLocal(-hx * 0.18f, +hy * 0.55f, 0.048f), camTarget, w, h, yawDeg, pitchDeg, camDist)
                     if (pL.valid && snapshot.boardBuiltinLed && isRunning) {
                         drawCircle(Color(0x66FACC15), 11f, pL.pt)
                         drawCircle(Color(0xFFFDE047), 4.8f, pL.pt)
+                    }
+                    val lblPt = project3D(pLocal(+hx * 0.12f, +hy * 0.34f, 0.044f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    if (lblPt.valid) {
+                        val bPaint = android.graphics.Paint().apply {
+                            isAntiAlias = true
+                            textAlign = android.graphics.Paint.Align.CENTER
+                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                            color = android.graphics.Color.argb(215, 224, 242, 254)
+                            textSize = 18f
+                        }
+                        val bTitle = when (part.type) {
+                            ComponentType.ARDUINO_MEGA -> "MEGA 2560"
+                            ComponentType.ARDUINO_NANO -> "NANO"
+                            else -> "ARDUINO UNO"
+                        }
+                        drawContext.canvas.nativeCanvas.drawText(bTitle, lblPt.pt.x, lblPt.pt.y, bPaint)
                     }
                 }
             }
@@ -228,16 +294,13 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                 }
                 val lit = if (part.type == ComponentType.RGB_LED) maxOf(out.rgbRed, out.rgbGreen, out.rgbBlue) else out.ledBrightness
                 val isOn = isRunning && lit > 0.12f
-                // Twin metal legs rising from bench
-                addLitBox(sceneQuads, pLocal(-0.020f, 0f, 0.036f), Vec3(0.006f, 0.006f, 0.036f), rot, Color(0xFFCBD5E1), Color(0xFF64748B), Color(0xFF94A3B8), camTarget, w, h, yawDeg, pitchDeg, camDist)
-                addLitBox(sceneQuads, pLocal(+0.020f, 0f, 0.036f), Vec3(0.006f, 0.006f, 0.036f), rot, Color(0xFFCBD5E1), Color(0xFF64748B), Color(0xFF94A3B8), camTarget, w, h, yawDeg, pitchDeg, camDist)
-                // Translucent/Glowing 3D LED Dome Body
+                // Twin metal legs rising from bench + cylindrical collar + 3D Domed LED Capsule
+                addLitBox(sceneQuads, pLocal(-0.018f, 0f, 0.036f), Vec3(0.005f, 0.005f, 0.036f), rot, Color(0xFFCBD5E1), Color(0xFF64748B), Color(0xFF94A3B8), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                addLitBox(sceneQuads, pLocal(+0.018f, 0f, 0.036f), Vec3(0.005f, 0.005f, 0.036f), rot, Color(0xFFCBD5E1), Color(0xFF64748B), Color(0xFF94A3B8), camTarget, w, h, yawDeg, pitchDeg, camDist)
                 val domeCol = if (isOn) baseLedCol else baseLedCol.copy(alpha = 0.45f)
-                addLitBox(
-                    sceneQuads, pLocal(0f, 0f, 0.115f), Vec3(0.044f, 0.044f, 0.050f), rot,
-                    domeCol, domeCol, domeCol,
-                    camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0xAAFFFFFF), applyLighting = !isOn
-                )
+                addLitCylinder(sceneQuads, pLocal(0f, 0f, 0.074f), 0.046f, 0.010f, domeCol, domeCol, camTarget, segs = 10, edgeColor = Color(0x99FFFFFF), applyLighting = !isOn)
+                addLitCylinder(sceneQuads, pLocal(0f, 0f, 0.118f), 0.038f, 0.038f, domeCol, domeCol, camTarget, segs = 10, edgeColor = Color(0xAAFFFFFF), applyLighting = !isOn)
+                addLitCylinder(sceneQuads, pLocal(0f, 0f, 0.162f), 0.024f, 0.010f, Color.White.copy(alpha = if (isOn) 0.9f else 0.25f), domeCol, camTarget, segs = 8, applyLighting = false)
                 postEffects += {
                     if (isOn) {
                         val glowPt = project3D(pLocal(0f, 0f, 0.15f), camTarget, w, h, yawDeg, pitchDeg, camDist)
@@ -268,26 +331,29 @@ internal fun DrawScope.renderCircuit3DWorkbench(
             ComponentType.POTENTIOMETER, ComponentType.ROTARY_ENCODER -> {
                 addLitBox(sceneQuads, Vec3(wx, wy, 0.028f), Vec3(hx * 0.85f, hy * 0.85f, 0.025f), rot, Color(0xFF0284C7), Color(0xFF0C4A6E), Color(0xFF0369A1), camTarget, w, h, yawDeg, pitchDeg, camDist)
                 val knobRot = rot + (inp.analogLevel * 270f - 135f)
-                addLitBox(sceneQuads, pLocal(0f, 0f, 0.088f), Vec3(hx * 0.44f, hx * 0.44f, 0.042f), knobRot, Color(0xFF1E293B), Color(0xFF020617), Color(0xFF334155), camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0x8838BDF8))
+                addLitCylinder(sceneQuads, pLocal(0f, 0f, 0.088f), hx * 0.46f, 0.042f, Color(0xFF1E293B), Color(0xFF0F172A), camTarget, segs = 10, edgeColor = Color(0x8838BDF8))
                 // White pointer rib on top of knob
-                addLitBox(sceneQuads, pLocal(+hx * 0.16f, 0f, 0.132f), Vec3(hx * 0.22f, 0.010f, 0.005f), knobRot, Color.White, Color.White, Color.White, camTarget, w, h, yawDeg, pitchDeg, camDist, edgeColor = null)
+                addLitBox(sceneQuads, pLocal(+hx * 0.18f, 0f, 0.132f), Vec3(hx * 0.22f, 0.010f, 0.005f), knobRot, Color.White, Color.White, Color.White, camTarget, w, h, yawDeg, pitchDeg, camDist, edgeColor = null)
             }
 
             ComponentType.BUZZER -> {
-                addLitBox(
-                    sceneQuads, Vec3(wx, wy, 0.045f), Vec3(hx * 0.82f, hy * 0.82f, 0.042f), rot,
-                    if (isRunning && out.buzzerActive) Color(0xFFEF4444) else Color(0xFF1E293B),
-                    Color(0xFF020617), Color(0xFF0F172A),
-                    camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0x6694A3B8)
+                val buzHot = isRunning && out.buzzerActive
+                addLitCylinder(
+                    sceneQuads, Vec3(wx, wy, 0.050f), hx * 0.82f, 0.046f,
+                    if (buzHot) Color(0xFFEF4444) else Color(0xFF1E293B),
+                    Color(0xFF0F172A), camTarget, segs = 12, edgeColor = Color(0x8894A3B8)
                 )
-                addLitBox(sceneQuads, pLocal(0f, 0f, 0.090f), Vec3(hx * 0.25f, hy * 0.25f, 0.006f), rot, Color(0xFFFACC15), Color(0xFFA16207), Color(0xFFCA8A04), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                addLitCylinder(
+                    sceneQuads, pLocal(0f, 0f, 0.098f), hx * 0.28f, 0.005f,
+                    Color(0xFFFACC15), Color(0xFFA16207), camTarget, segs = 8
+                )
                 postEffects += {
-                    if (isRunning && out.buzzerActive) {
-                        val bPt = project3D(pLocal(0f, 0f, 0.11f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    if (buzHot) {
+                        val bPt = project3D(pLocal(0f, 0f, 0.12f), camTarget, w, h, yawDeg, pitchDeg, camDist)
                         if (bPt.valid) {
-                            val r = 16f + abs(sin(animPhase * 2.5f)) * 18f
-                            drawCircle(Color(0xCCEF4444), r, bPt.pt, style = Stroke(2.6f))
-                            drawCircle(Color(0x88FDE047), r + 8f, bPt.pt, style = Stroke(1.8f))
+                            val r = 18f + abs(sin(animPhase * 2.5f)) * 20f
+                            drawCircle(Color(0xCCEF4444), r, bPt.pt, style = Stroke(3.0f))
+                            drawCircle(Color(0x99FDE047), r + 10f, bPt.pt, style = Stroke(2.2f))
                         }
                     }
                 }
@@ -295,15 +361,31 @@ internal fun DrawScope.renderCircuit3DWorkbench(
 
             ComponentType.ULTRASONIC_HCSR04 -> {
                 addLitBox(sceneQuads, Vec3(wx, wy, 0.025f), Vec3(hx, hy, 0.020f), rot, Color(0xFF0284C7), Color(0xFF0C4A6E), Color(0xFF0369A1), camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0x887DD3FC))
-                // Two extruded silver sonar transducer cans
-                addLitBox(sceneQuads, pLocal(-hx * 0.48f, 0f, 0.088f), Vec3(hy * 0.56f, hy * 0.56f, 0.048f), rot, Color(0xFFE2E8F0), Color(0xFF64748B), Color(0xFF94A3B8), camTarget, w, h, yawDeg, pitchDeg, camDist)
-                addLitBox(sceneQuads, pLocal(+hx * 0.48f, 0f, 0.088f), Vec3(hy * 0.56f, hy * 0.56f, 0.048f), rot, Color(0xFFE2E8F0), Color(0xFF64748B), Color(0xFF94A3B8), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                // Silver Quartz Crystal Oscillator at top center
+                addLitBox(sceneQuads, pLocal(0f, +hy * 0.65f, 0.056f), Vec3(hx * 0.18f, hy * 0.16f, 0.014f), rot, Color(0xFFE2E8F0), Color(0xFF64748B), Color(0xFF94A3B8), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                // Twin Extruded Silver Cylindrical Sonar Transducer Barrels (T & R) + Dark Mesh Core
+                val barrelR = (hy * 0.56f).coerceAtLeast(0.055f)
+                addLitCylinder(sceneQuads, pLocal(-hx * 0.48f, 0f, 0.095f), barrelR, 0.052f, Color(0xFFE2E8F0), Color(0xFF94A3B8), camTarget, segs = 10)
+                addLitCylinder(sceneQuads, pLocal(-hx * 0.48f, 0f, 0.148f), barrelR * 0.62f, 0.004f, Color(0xFF1E293B), Color(0xFF0F172A), camTarget, segs = 10, edgeColor = Color(0x8894A3B8))
+                addLitCylinder(sceneQuads, pLocal(+hx * 0.48f, 0f, 0.095f), barrelR, 0.052f, Color(0xFFE2E8F0), Color(0xFF94A3B8), camTarget, segs = 10)
+                addLitCylinder(sceneQuads, pLocal(+hx * 0.48f, 0f, 0.148f), barrelR * 0.62f, 0.004f, Color(0xFF1E293B), Color(0xFF0F172A), camTarget, segs = 10, edgeColor = Color(0x8894A3B8))
                 postEffects += {
                     if (isRunning) {
-                        val sPt = project3D(pLocal(0f, 0f, 0.14f), camTarget, w, h, yawDeg, pitchDeg, camDist)
-                        val tPt = project3D(pLocal(0f, -0.35f, 0.14f), camTarget, w, h, yawDeg, pitchDeg, camDist)
-                        if (sPt.valid && tPt.valid) {
-                            drawLine(Color(0x8822D3EE), sPt.pt, tPt.pt, 3f, cap = StrokeCap.Round)
+                        val rayLen = ((inp.distanceCm / 250f).coerceIn(0.15f, 1f)) * 0.55f
+                        val orig = project3D(pLocal(0f, -hy * 0.3f, 0.11f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                        val eL = project3D(pLocal(-rayLen * 0.32f, -hy * 0.3f - rayLen, 0.11f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                        val eR = project3D(pLocal(+rayLen * 0.32f, -hy * 0.3f - rayLen, 0.11f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                        if (orig.valid && eL.valid && eR.valid) {
+                            val coneCol = if (inp.distanceCm < 50f) Color(0x44EF4444) else Color(0x3322D3EE)
+                            val strokeCol = if (inp.distanceCm < 50f) Color(0xFFEF4444) else Color(0xFF22D3EE)
+                            val path = Path().apply {
+                                moveTo(orig.pt.x, orig.pt.y)
+                                lineTo(eL.pt.x, eL.pt.y)
+                                lineTo(eR.pt.x, eR.pt.y)
+                                close()
+                            }
+                            drawPath(path, coneCol)
+                            drawPath(path, strokeCol, style = Stroke(2f))
                         }
                     }
                 }
@@ -422,7 +504,7 @@ internal fun DrawScope.renderCircuit3DWorkbench(
     // 3. Draw all depth-sorted 3D Hardware Bodies
     sceneQuads.sortedByDescending { it.avgDepth }.forEach { drawSceneQuad(it) }
 
-    // 4. Draw 3D Arched Jumper Wires connecting exact 3D pins!
+    // 4. Draw High-Arch 3D DuPont Jumper Wires with Black Pin Connector Boots!
     val partMap = diagram.parts.associateBy { it.id }
     diagram.wires.forEachIndexed { idx, wConn ->
         val p1 = partMap[wConn.fromPartId]?.pinWorldPos(wConn.fromPin) ?: return@forEachIndexed
@@ -430,17 +512,21 @@ internal fun DrawScope.renderCircuit3DWorkbench(
         val (x1, y1) = c2w(p1.first, p1.second)
         val (x2, y2) = c2w(p2.first, p2.second)
         val wireCol = wireColorFromName(wConn.colorName)
-        val archH = 0.11f + (idx % 4) * 0.025f
-        val segs = 6
+        val archH = 0.18f + (idx % 4) * 0.035f
+        val segs = 8
         val wirePath = Path()
         var started = false
+        var startBoot: ProjPt? = null
+        var endBoot: ProjPt? = null
         for (s in 0..segs) {
             val t = s.toFloat() / segs
             val wxPt = x1 + (x2 - x1) * t
             val wyPt = y1 + (y2 - y1) * t
-            val wzPt = 0.045f + 4f * t * (1f - t) * archH
+            val wzPt = 0.055f + 4f * t * (1f - t) * archH
             val pr = project3D(Vec3(wxPt, wyPt, wzPt), camTarget, w, h, yawDeg, pitchDeg, camDist)
             if (pr.valid) {
+                if (s == 0) startBoot = pr
+                if (s == segs) endBoot = pr
                 if (!started) {
                     wirePath.moveTo(pr.pt.x, pr.pt.y)
                     started = true
@@ -450,8 +536,10 @@ internal fun DrawScope.renderCircuit3DWorkbench(
             }
         }
         if (started) {
-            drawPath(wirePath, Color(0x66000000), style = Stroke(width = 5.2f, cap = StrokeCap.Round))
+            drawPath(wirePath, Color(0x66000000), style = Stroke(width = 5.4f, cap = StrokeCap.Round))
             drawPath(wirePath, wireCol, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+            startBoot?.let { drawCircle(Color(0xFF0F172A), 4.2f, it.pt) }
+            endBoot?.let { drawCircle(Color(0xFF0F172A), 4.2f, it.pt) }
         }
     }
 
