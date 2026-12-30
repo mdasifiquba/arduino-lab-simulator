@@ -103,7 +103,6 @@ import com.example.mycompose.simulator.ui.components.drawHardwareComponent
 import com.example.mycompose.simulator.ui.theme.ArduinoTeal
 import com.example.mycompose.simulator.ui.theme.CanvasBgDark
 import com.example.mycompose.simulator.ui.theme.CanvasBgLight
-import com.example.mycompose.simulator.ui.theme.CardBorder
 import com.example.mycompose.simulator.ui.theme.LocalLabPalette
 import com.example.mycompose.simulator.ui.theme.NeonPurple
 import com.example.mycompose.simulator.ui.theme.SimAddBlue
