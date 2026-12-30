@@ -1,5 +1,7 @@
 package com.example.mycompose.simulator.ui.screens
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -16,6 +18,7 @@ import com.example.mycompose.simulator.model.ComponentType
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -166,21 +169,23 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                         camTarget, w, h, yawDeg, pitchDeg, camDist
                     )
                 }
-                // Main Black Microcontroller IC Chip
+                // Main Black Microcontroller IC Chip + Gold DIP Pins
                 addLitBox(
                     sceneQuads, pLocal(hx * 0.08f, -hy * 0.10f, 0.048f), Vec3(hx * 0.38f, hy * 0.18f, 0.012f), rot,
                     Color(0xFF1E293B), Color(0xFF020617), Color(0xFF0F172A),
                     camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0x4494A3B8)
                 )
-                // Dual Female Pin Header Rails + Gold Pin Sockets
+                // Dual Female Pin Header Rails + Corner Mounting Pads
                 addLitBox(sceneQuads, pLocal(+hx * 0.06f, +hy * 0.84f, 0.048f), Vec3(hx * 0.72f, 0.024f, 0.015f), rot, Color(0xFF1E293B), Color(0xFF020617), Color(0xFF0F172A), camTarget, w, h, yawDeg, pitchDeg, camDist)
                 addLitBox(sceneQuads, pLocal(+hx * 0.06f, -hy * 0.84f, 0.048f), Vec3(hx * 0.68f, 0.024f, 0.015f), rot, Color(0xFF1E293B), Color(0xFF020617), Color(0xFF0F172A), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                addLitCylinder(sceneQuads, pLocal(-hx * 0.86f, -hy * 0.82f, 0.042f), 0.014f, 0.002f, Color(0xFFFACC15), Color(0xFFCA8A04), camTarget, segs = 6)
+                addLitCylinder(sceneQuads, pLocal(+hx * 0.86f, +hy * 0.82f, 0.042f), 0.014f, 0.002f, Color(0xFFFACC15), Color(0xFFCA8A04), camTarget, segs = 6)
                 // Red RESET Tactile Button + Silver 16MHz Crystal + Voltage Regulator
                 addLitCylinder(sceneQuads, pLocal(-hx * 0.74f, +hy * 0.76f, 0.056f), 0.022f, 0.014f, Color(0xFFEF4444), Color(0xFF991B1B), camTarget)
                 addLitBox(sceneQuads, pLocal(-hx * 0.35f, +hy * 0.16f, 0.048f), Vec3(0.036f, 0.016f, 0.010f), rot, Color(0xFFE2E8F0), Color(0xFF64748B), Color(0xFF94A3B8), camTarget, w, h, yawDeg, pitchDeg, camDist)
                 addLitBox(sceneQuads, pLocal(-hx * 0.56f, -hy * 0.25f, 0.048f), Vec3(0.026f, 0.026f, 0.012f), rot, Color(0xFF334155), Color(0xFF0F172A), Color(0xFF1E293B), camTarget, w, h, yawDeg, pitchDeg, camDist)
 
-                // Live Power & Built-in LEDs + Gold Pin Headers + PCB Label
+                // Live Power & Built-in LEDs + Gold Pin Headers + Arduino Infinity Logo & Silkscreen
                 postEffects += {
                     for (pIdx in -5..5) {
                         val pxOff = pIdx * (hx * 0.11f) + hx * 0.06f
@@ -189,6 +194,14 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                         val botPin = project3D(pLocal(pxOff, -hy * 0.84f, 0.065f), camTarget, w, h, yawDeg, pitchDeg, camDist)
                         if (botPin.valid) drawCircle(Color(0xFFFACC15), 2.1f, botPin.pt)
                     }
+                    // Gold DIP pins on ATmega IC
+                    for (icPin in -4..4) {
+                        val ix = hx * 0.08f + icPin * (hx * 0.075f)
+                        val iTop = project3D(pLocal(ix, -hy * 0.10f + hy * 0.20f, 0.046f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                        val iBot = project3D(pLocal(ix, -hy * 0.10f - hy * 0.20f, 0.046f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                        if (iTop.valid) drawCircle(Color(0xFFE2E8F0), 1.6f, iTop.pt)
+                        if (iBot.valid) drawCircle(Color(0xFFE2E8F0), 1.6f, iBot.pt)
+                    }
                     val pOn = project3D(pLocal(+hx * 0.55f, +hy * 0.45f, 0.048f), camTarget, w, h, yawDeg, pitchDeg, camDist)
                     if (pOn.valid) drawCircle(if (isRunning) Color(0xFF22C55E) else Color(0xFF065F46), 4.5f, pOn.pt)
                     val pL = project3D(pLocal(-hx * 0.18f, +hy * 0.55f, 0.048f), camTarget, w, h, yawDeg, pitchDeg, camDist)
@@ -196,21 +209,28 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                         drawCircle(Color(0x66FACC15), 11f, pL.pt)
                         drawCircle(Color(0xFFFDE047), 4.8f, pL.pt)
                     }
-                    val lblPt = project3D(pLocal(+hx * 0.12f, +hy * 0.34f, 0.044f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    // Authentic Arduino White Infinity (∞) Badge + Silkscreen Title
+                    val infL = project3D(pLocal(-hx * 0.06f, +hy * 0.34f, 0.044f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    val infR = project3D(pLocal(+hx * 0.04f, +hy * 0.34f, 0.044f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    if (infL.valid && infR.valid) {
+                        drawCircle(Color(0xEEFFFFFF), 7.5f, infL.pt, style = Stroke(2.2f))
+                        drawCircle(Color(0xEEFFFFFF), 7.5f, infR.pt, style = Stroke(2.2f))
+                    }
+                    val lblPt = project3D(pLocal(+hx * 0.30f, +hy * 0.34f, 0.044f), camTarget, w, h, yawDeg, pitchDeg, camDist)
                     if (lblPt.valid) {
                         val bPaint = android.graphics.Paint().apply {
                             isAntiAlias = true
                             textAlign = android.graphics.Paint.Align.CENTER
                             typeface = android.graphics.Typeface.DEFAULT_BOLD
-                            color = android.graphics.Color.argb(215, 224, 242, 254)
-                            textSize = 18f
+                            color = android.graphics.Color.argb(235, 255, 255, 255)
+                            textSize = 15f
                         }
                         val bTitle = when (part.type) {
                             ComponentType.ARDUINO_MEGA -> "MEGA 2560"
                             ComponentType.ARDUINO_NANO -> "NANO"
-                            else -> "ARDUINO UNO"
+                            else -> "UNO R3"
                         }
-                        drawContext.canvas.nativeCanvas.drawText(bTitle, lblPt.pt.x, lblPt.pt.y, bPaint)
+                        drawContext.canvas.nativeCanvas.drawText(bTitle, lblPt.pt.x, lblPt.pt.y + 4f, bPaint)
                     }
                 }
             }
@@ -226,25 +246,56 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                 addLitBox(sceneQuads, pLocal(-hx * 0.85f, 0f, 0.046f), Vec3(0.020f, hy * 0.84f, 0.014f), rot, Color(0xFFEAB308), Color(0xFF854D0E), Color(0xFFCA8A04), camTarget, w, h, yawDeg, pitchDeg, camDist)
                 addLitBox(sceneQuads, pLocal(+hx * 0.85f, 0f, 0.046f), Vec3(0.020f, hy * 0.84f, 0.014f), rot, Color(0xFFEAB308), Color(0xFF854D0E), Color(0xFFCA8A04), camTarget, w, h, yawDeg, pitchDeg, camDist)
                 if (part.type == ComponentType.ESP32_CAM) {
-                    // OV2640 Camera Lens Block + Flash LED
+                    // OV2640 Camera Lens Block + Flash LED + Brand Silkscreen
                     addLitBox(sceneQuads, pLocal(0f, +hy * 0.12f, 0.068f), Vec3(hx * 0.42f, hx * 0.42f, 0.036f), rot, Color(0xFF0F172A), Color(0xFF020617), Color(0xFF334155), camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0xFF38BDF8))
                     postEffects += {
                         val lens = project3D(pLocal(0f, +hy * 0.12f, 0.11f), camTarget, w, h, yawDeg, pitchDeg, camDist)
                         if (lens.valid) {
-                            drawCircle(Color(0xFF1E3A5F), 11f, lens.pt)
+                            drawCircle(Color(0xFF1E3A5F), 12f, lens.pt)
                             drawCircle(Color(0xFF38BDF8), 5f, lens.pt)
+                            drawCircle(Color(0xAAFFFFFF), 2f, Offset(lens.pt.x - 2.5f, lens.pt.y - 2.5f))
                         }
                         val flash = project3D(pLocal(+hx * 0.48f, -hy * 0.45f, 0.05f), camTarget, w, h, yawDeg, pitchDeg, camDist)
                         if (flash.valid && out.cameraFlashOn) {
                             drawCircle(Color(0x88FEF08A), 18f, flash.pt)
                             drawCircle(Color.White, 6f, flash.pt)
                         }
+                        val camLbl = project3D(pLocal(0f, -hy * 0.56f, 0.046f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                        if (camLbl.valid) {
+                            val ePaint = android.graphics.Paint().apply {
+                                isAntiAlias = true
+                                textAlign = android.graphics.Paint.Align.CENTER
+                                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                                color = android.graphics.Color.argb(230, 186, 230, 253)
+                                textSize = 13f
+                            }
+                            drawContext.canvas.nativeCanvas.drawText("ESP32-CAM", camLbl.pt.x, camLbl.pt.y, ePaint)
+                        }
                     }
                 } else {
-                    // Silver WROOM RF Shield Can + Micro-USB
-                    addLitBox(sceneQuads, pLocal(0f, +hy * 0.36f, 0.056f), Vec3(hx * 0.56f, hy * 0.32f, 0.020f), rot, Color(0xFFCBD5E1), Color(0xFF64748B), Color(0xFF94A3B8), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    // Silver WROOM RF Shield Can + PCB Meander Antenna + EN/BOOT Tactile Buttons + Micro-USB
+                    addLitBox(sceneQuads, pLocal(0f, +hy * 0.28f, 0.056f), Vec3(hx * 0.56f, hy * 0.30f, 0.020f), rot, Color(0xFFCBD5E1), Color(0xFF64748B), Color(0xFF94A3B8), camTarget, w, h, yawDeg, pitchDeg, camDist)
                     addLitBox(sceneQuads, pLocal(0f, -hy * 0.85f, 0.048f), Vec3(hx * 0.24f, hy * 0.14f, 0.016f), rot, Color(0xFFE2E8F0), Color(0xFF64748B), Color(0xFF94A3B8), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    addLitBox(sceneQuads, pLocal(-hx * 0.42f, -hy * 0.72f, 0.048f), Vec3(0.018f, 0.018f, 0.010f), rot, Color(0xFFCBD5E1), Color(0xFF475569), Color(0xFF94A3B8), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    addLitBox(sceneQuads, pLocal(+hx * 0.42f, -hy * 0.72f, 0.048f), Vec3(0.018f, 0.018f, 0.010f), rot, Color(0xFFCBD5E1), Color(0xFF475569), Color(0xFF94A3B8), camTarget, w, h, yawDeg, pitchDeg, camDist)
                     postEffects += {
+                        // Gold PCB Wi-Fi Zigzag Trace Antenna at top RF tip
+                        drawLine3D(pLocal(-hx * 0.32f, +hy * 0.82f, 0.044f), pLocal(+hx * 0.32f, +hy * 0.82f, 0.044f), Color(0xFFFACC15), 2.5f, camTarget, w, h, yawDeg, pitchDeg, camDist)
+                        drawLine3D(pLocal(+hx * 0.32f, +hy * 0.82f, 0.044f), pLocal(+hx * 0.32f, +hy * 0.70f, 0.044f), Color(0xFFFACC15), 2.5f, camTarget, w, h, yawDeg, pitchDeg, camDist)
+                        drawLine3D(pLocal(+hx * 0.32f, +hy * 0.70f, 0.044f), pLocal(-hx * 0.16f, +hy * 0.70f, 0.044f), Color(0xFFFACC15), 2.5f, camTarget, w, h, yawDeg, pitchDeg, camDist)
+                        // Wi-Fi Signal Arc + Espressif ESP32 Logo on Silver Shield
+                        val espLbl = project3D(pLocal(0f, +hy * 0.28f, 0.082f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                        if (espLbl.valid) {
+                            drawCircle(Color(0xFF0284C7), 9f, Offset(espLbl.pt.x, espLbl.pt.y - 8f), style = Stroke(1.8f))
+                            val ePaint = android.graphics.Paint().apply {
+                                isAntiAlias = true
+                                textAlign = android.graphics.Paint.Align.CENTER
+                                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                                color = android.graphics.Color.rgb(15, 23, 42)
+                                textSize = 12f
+                            }
+                            drawContext.canvas.nativeCanvas.drawText("ESP32", espLbl.pt.x, espLbl.pt.y + 6f, ePaint)
+                        }
                         val bLed = project3D(pLocal(-hx * 0.38f, -hy * 0.48f, 0.048f), camTarget, w, h, yawDeg, pitchDeg, camDist)
                         if (bLed.valid && snapshot.boardBuiltinLed && isRunning) {
                             drawCircle(Color(0x6638BDF8), 11f, bLed.pt)
@@ -262,6 +313,26 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                 )
                 addLitBox(sceneQuads, pLocal(0f, 0f, 0.048f), Vec3(hx * 0.26f, hy * 0.26f, 0.012f), rot, Color(0xFF334155), Color(0xFF0F172A), Color(0xFF1E293B), camTarget, w, h, yawDeg, pitchDeg, camDist)
                 addLitBox(sceneQuads, pLocal(+hx * 0.72f, 0f, 0.064f), Vec3(hx * 0.22f, hy * 0.42f, 0.032f), rot, Color(0xFFE2E8F0), Color(0xFF64748B), Color(0xFF94A3B8), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                // Gold GPIO Pin Strip
+                addLitBox(sceneQuads, pLocal(-hx * 0.10f, +hy * 0.80f, 0.048f), Vec3(hx * 0.72f, 0.022f, 0.014f), rot, Color(0xFFFACC15), Color(0xFF854D0E), Color(0xFFCA8A04), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                postEffects += {
+                    // Raspberry Pi Berry Emblem + Silkscreen
+                    val piLogo = project3D(pLocal(-hx * 0.36f, -hy * 0.12f, 0.046f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    if (piLogo.valid) {
+                        drawCircle(Color(0xFFDC2626), 6.5f, piLogo.pt)
+                        drawCircle(Color(0xFF22C55E), 3.6f, Offset(piLogo.pt.x - 3f, piLogo.pt.y - 6f))
+                        drawCircle(Color(0xFF22C55E), 3.6f, Offset(piLogo.pt.x + 3f, piLogo.pt.y - 6f))
+                        val piPaint = android.graphics.Paint().apply {
+                            isAntiAlias = true
+                            textAlign = android.graphics.Paint.Align.CENTER
+                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                            color = android.graphics.Color.WHITE
+                            textSize = 13f
+                        }
+                        val piLabel = if (part.type == ComponentType.RASPBERRY_PI_PICO) "PICO" else "RPi 4"
+                        drawContext.canvas.nativeCanvas.drawText(piLabel, piLogo.pt.x + 28f, piLogo.pt.y + 4f, piPaint)
+                    }
+                }
             }
 
             ComponentType.BREADBOARD -> {
@@ -369,15 +440,36 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                 addLitCylinder(sceneQuads, pLocal(-hx * 0.48f, 0f, 0.148f), barrelR * 0.62f, 0.004f, Color(0xFF1E293B), Color(0xFF0F172A), camTarget, segs = 10, edgeColor = Color(0x8894A3B8))
                 addLitCylinder(sceneQuads, pLocal(+hx * 0.48f, 0f, 0.095f), barrelR, 0.052f, Color(0xFFE2E8F0), Color(0xFF94A3B8), camTarget, segs = 10)
                 addLitCylinder(sceneQuads, pLocal(+hx * 0.48f, 0f, 0.148f), barrelR * 0.62f, 0.004f, Color(0xFF1E293B), Color(0xFF0F172A), camTarget, segs = 10, edgeColor = Color(0x8894A3B8))
+                val targetDist = hy * 0.85f + ((inp.distanceCm - 5f) / 245f).coerceIn(0f, 1f) * 0.56f
+                val isCloseAlert = inp.distanceCm < 50f
+                // 3D Movable Physical Target Obstacle Block directly in front of the Ultrasonic Barrels
+                val targetTopCol = if (isCloseAlert) Color(0xFFEF4444) else Color(0xFFF59E0B)
+                val targetSideCol = if (isCloseAlert) Color(0xFF991B1B) else Color(0xFFB45309)
+                addLitBox(
+                    sceneQuads, pLocal(0f, -targetDist, 0.088f), Vec3(hx * 0.58f, 0.044f, 0.086f), rot,
+                    targetTopCol, targetSideCol, targetSideCol,
+                    camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0x99FDE047)
+                )
                 postEffects += {
+                    val tLbl = project3D(pLocal(0f, -targetDist, 0.20f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    if (tLbl.valid) {
+                        val tPaint = android.graphics.Paint().apply {
+                            isAntiAlias = true
+                            textAlign = android.graphics.Paint.Align.CENTER
+                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                            color = if (isCloseAlert) android.graphics.Color.rgb(252, 165, 165) else android.graphics.Color.rgb(253, 224, 71)
+                            textSize = 14f
+                        }
+                        drawContext.canvas.nativeCanvas.drawText("OBJ ${inp.distanceCm.roundToInt()}cm", tLbl.pt.x, tLbl.pt.y, tPaint)
+                    }
                     if (isRunning) {
-                        val rayLen = ((inp.distanceCm / 250f).coerceIn(0.15f, 1f)) * 0.55f
+                        val rayLen = (targetDist - hy * 0.35f).coerceAtLeast(0.08f)
                         val orig = project3D(pLocal(0f, -hy * 0.3f, 0.11f), camTarget, w, h, yawDeg, pitchDeg, camDist)
-                        val eL = project3D(pLocal(-rayLen * 0.32f, -hy * 0.3f - rayLen, 0.11f), camTarget, w, h, yawDeg, pitchDeg, camDist)
-                        val eR = project3D(pLocal(+rayLen * 0.32f, -hy * 0.3f - rayLen, 0.11f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                        val eL = project3D(pLocal(-rayLen * 0.30f, -hy * 0.3f - rayLen, 0.11f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                        val eR = project3D(pLocal(+rayLen * 0.30f, -hy * 0.3f - rayLen, 0.11f), camTarget, w, h, yawDeg, pitchDeg, camDist)
                         if (orig.valid && eL.valid && eR.valid) {
-                            val coneCol = if (inp.distanceCm < 50f) Color(0x44EF4444) else Color(0x3322D3EE)
-                            val strokeCol = if (inp.distanceCm < 50f) Color(0xFFEF4444) else Color(0xFF22D3EE)
+                            val coneCol = if (isCloseAlert) Color(0x44EF4444) else Color(0x3322D3EE)
+                            val strokeCol = if (isCloseAlert) Color(0xFFEF4444) else Color(0xFF22D3EE)
                             val path = Path().apply {
                                 moveTo(orig.pt.x, orig.pt.y)
                                 lineTo(eL.pt.x, eL.pt.y)
@@ -479,8 +571,283 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                 addLitBox(sceneQuads, pLocal(+hx * 0.42f, -hy * 0.25f, 0.102f), Vec3(0.022f, 0.022f, 0.012f), rot, Color(0xFF1E293B), Color(0xFF020617), Color(0xFF0F172A), camTarget, w, h, yawDeg, pitchDeg, camDist)
             }
 
+            ComponentType.RAIN_SENSOR -> {
+                // 3D Transparent Acrylic Water Container + Adjustable Blue Water Level + Submerged Water/Rain Probe
+                val waterFrac = inp.analogLevel.coerceIn(0f, 1f)
+                val tankH = 0.088f
+                val tankW = hx * 1.15f
+                val tankD = hy * 1.15f
+                // Vertical gold-trace rain/water level probe standing inside the tank
+                addLitBox(sceneQuads, pLocal(0f, +tankD * 0.25f, 0.095f), Vec3(hx * 0.56f, 0.012f, 0.088f), rot, Color(0xFF0369A1), Color(0xFF0C4A6E), Color(0xFFFACC15), camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0x88FACC15))
+                // Adjustable Rising/Falling Blue 3D Water Volume inside tank
+                if (waterFrac > 0.02f) {
+                    val waterHalfH = (waterFrac * (tankH * 0.88f)).coerceAtLeast(0.008f)
+                    addLitBox(
+                        sceneQuads, pLocal(0f, 0f, waterHalfH + 0.008f), Vec3(tankW * 0.90f, tankD * 0.90f, waterHalfH), rot,
+                        Color(0x9938BDF8), Color(0x880284C7), Color(0x880369A1),
+                        camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0xAA7DD3FC), applyLighting = false
+                    )
+                }
+                // Semi-transparent Acrylic Water Container Walls
+                addLitBox(
+                    sceneQuads, Vec3(wx, wy, tankH), Vec3(tankW, tankD, tankH), rot,
+                    Color(0x18BAE6FD), Color(0x28BAE6FD), Color(0x20BAE6FD),
+                    camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0xAA7DD3FC), applyLighting = false
+                )
+                postEffects += {
+                    val wLbl = project3D(pLocal(0f, 0f, tankH * 2.15f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    if (wLbl.valid) {
+                        val p = android.graphics.Paint().apply {
+                            isAntiAlias = true
+                            textAlign = android.graphics.Paint.Align.CENTER
+                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                            color = android.graphics.Color.rgb(56, 189, 248)
+                            textSize = 14f
+                        }
+                        drawContext.canvas.nativeCanvas.drawText("WATER ${(waterFrac * 100).roundToInt()}%", wLbl.pt.x, wLbl.pt.y, p)
+                    }
+                }
+            }
+
+            ComponentType.SOIL_MOISTURE -> {
+                // 3D Terracotta Soil Planter Pot + Dry-to-Wet Soil + Inserted Dual-Prong Probe
+                val moist = inp.analogLevel.coerceIn(0f, 1f)
+                val potR = (maxOf(hx, hy) * 0.85f).coerceAtLeast(0.11f)
+                // Terracotta Pot Body + Upper Rim
+                addLitCylinder(sceneQuads, Vec3(wx, wy, 0.068f), potR * 0.88f, 0.064f, Color(0xFFC2410C), Color(0xFF9A3412), camTarget, segs = 10, edgeColor = Color(0x77FDBA74))
+                addLitCylinder(sceneQuads, pLocal(0f, 0f, 0.125f), potR * 0.98f, 0.014f, Color(0xFFEA580C), Color(0xFFC2410C), camTarget, segs = 10, edgeColor = Color(0x99FDBA74))
+                // 3D Soil Fill changing smoothly from Dry Dusty Tan to Wet Muddy Brown
+                val soilColor = Color(
+                    red = 0.72f - moist * 0.48f,
+                    green = 0.56f - moist * 0.42f,
+                    blue = 0.36f - moist * 0.28f
+                )
+                addLitCylinder(sceneQuads, pLocal(0f, 0f, 0.132f), potR * 0.82f, 0.010f, soilColor, soilColor, camTarget, segs = 10, edgeColor = null)
+                // Dual-Prong Gold Soil Probe Inserted into Soil + Tiny Green Plant Sprout
+                addLitBox(sceneQuads, pLocal(-potR * 0.18f, 0f, 0.185f), Vec3(0.022f, 0.008f, 0.055f), rot, Color(0xFF0369A1), Color(0xFFFACC15), Color(0xFFCA8A04), camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0x88FACC15))
+                addLitBox(sceneQuads, pLocal(+potR * 0.28f, +potR * 0.15f, 0.165f), Vec3(0.008f, 0.008f, 0.032f), rot, Color(0xFF22C55E), Color(0xFF15803D), Color(0xFF16A34A), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                addLitBox(sceneQuads, pLocal(+potR * 0.28f, +potR * 0.15f, 0.195f), Vec3(0.035f, 0.018f, 0.006f), rot + 25f, Color(0xFF4ADE80), Color(0xFF16A34A), Color(0xFF22C55E), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                postEffects += {
+                    val sLbl = project3D(pLocal(0f, 0f, 0.27f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    if (sLbl.valid) {
+                        val p = android.graphics.Paint().apply {
+                            isAntiAlias = true
+                            textAlign = android.graphics.Paint.Align.CENTER
+                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                            color = if (moist > 0.45f) android.graphics.Color.rgb(52, 211, 153) else android.graphics.Color.rgb(251, 191, 36)
+                            textSize = 14f
+                        }
+                        drawContext.canvas.nativeCanvas.drawText("SOIL ${(moist * 100).roundToInt()}%", sLbl.pt.x, sLbl.pt.y, p)
+                    }
+                }
+            }
+
+            ComponentType.LDR_SENSOR -> {
+                // 3D Photoresistor PCB + Glowing Sun/Light Bulb Stand casting Golden Light Beams onto LDR Face
+                val lux = inp.analogLevel.coerceIn(0f, 1f)
+                addLitBox(sceneQuads, Vec3(wx, wy, 0.022f), Vec3(hx, hy, 0.018f), rot, Color(0xFF0284C7), Color(0xFF0F172A), Color(0xFF0369A1), camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0x7738BDF8))
+                addLitCylinder(sceneQuads, pLocal(0f, 0f, 0.044f), hx * 0.34f, 0.008f, Color(0xFFD97706), Color(0xFF92400E), camTarget, segs = 10)
+                // Lamp Stand Pole + Shade
+                addLitCylinder(sceneQuads, pLocal(+hx * 0.72f, +hy * 0.55f, 0.125f), 0.010f, 0.12f, Color(0xFF94A3B8), Color(0xFF475569), camTarget, segs = 6)
+                val bulbCol = Color(
+                    red = 0.35f + lux * 0.65f,
+                    green = 0.35f + lux * 0.60f,
+                    blue = 0.25f + lux * 0.20f
+                )
+                addLitCylinder(sceneQuads, pLocal(0f, 0f, 0.235f), 0.036f, 0.022f, bulbCol, Color(0xFFF59E0B), camTarget, segs = 10, edgeColor = Color(0xAAFEF08A), applyLighting = false)
+                postEffects += {
+                    val bulbPt = project3D(pLocal(0f, 0f, 0.235f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    val ldrPt = project3D(pLocal(0f, 0f, 0.052f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    if (bulbPt.valid && ldrPt.valid) {
+                        if (lux > 0.05f) {
+                            drawCircle(Color(0xFFFDE047).copy(alpha = lux * 0.45f), 14f + lux * 26f, bulbPt.pt)
+                            drawLine(Color(0xFFFDE047).copy(alpha = lux * 0.65f), bulbPt.pt, ldrPt.pt, strokeWidth = 2f + lux * 5f, cap = StrokeCap.Round)
+                            drawLine(Color(0xFFFEF08A).copy(alpha = lux * 0.45f), bulbPt.pt, Offset(ldrPt.pt.x - 16f, ldrPt.pt.y), strokeWidth = 2f)
+                            drawLine(Color(0xFFFEF08A).copy(alpha = lux * 0.45f), bulbPt.pt, Offset(ldrPt.pt.x + 16f, ldrPt.pt.y), strokeWidth = 2f)
+                        }
+                        val lPaint = android.graphics.Paint().apply {
+                            isAntiAlias = true
+                            textAlign = android.graphics.Paint.Align.CENTER
+                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                            color = android.graphics.Color.rgb(253, 224, 71)
+                            textSize = 13f
+                        }
+                        drawContext.canvas.nativeCanvas.drawText("LIGHT ${(lux * 100).roundToInt()}%", bulbPt.pt.x, bulbPt.pt.y - 22f, lPaint)
+                    }
+                }
+            }
+
+            ComponentType.PIR_MOTION -> {
+                // 3D Green PIR PCB + Faceted White Fresnel Dome + 3D Moving Target Person Silhouette
+                addLitBox(sceneQuads, Vec3(wx, wy, 0.022f), Vec3(hx, hy, 0.018f), rot, Color(0xFF15803D), Color(0xFF064E3B), Color(0xFF166534), camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0x6686EFAC))
+                addLitCylinder(sceneQuads, pLocal(0f, 0f, 0.058f), hx * 0.56f, 0.026f, Color(0xFFF8FAFC), Color(0xFFCBD5E1), camTarget, segs = 12)
+                addLitCylinder(sceneQuads, pLocal(0f, 0f, 0.088f), hx * 0.36f, 0.016f, Color(0xFFFFFFFF), Color(0xFFE2E8F0), camTarget, segs = 12)
+                val walkX = if (inp.motionDetected) sin(animPhase * 2.4f) * (hx * 1.15f) else hx * 1.35f
+                val personY = -hy * 1.45f
+                val personCol = if (inp.motionDetected) Color(0xFF22C55E) else Color(0xFF94A3B8)
+                // 3D Person Figure (Torso + Head) moving across PIR field when motionDetected is active
+                addLitBox(sceneQuads, pLocal(walkX, personY, 0.068f), Vec3(0.036f, 0.024f, 0.062f), rot, personCol, Color(0xFF0F172A), Color(0xFF1E293B), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                addLitCylinder(sceneQuads, pLocal(walkX, personY, 0.148f), 0.024f, 0.022f, Color(0xFFFDE68A), personCol, camTarget, segs = 8)
+                postEffects += {
+                    val mPt = project3D(pLocal(0f, 0f, 0.115f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    val pPt = project3D(pLocal(walkX, personY, 0.18f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    if (mPt.valid && inp.motionDetected) {
+                        val pulseR = 16f + abs(sin(animPhase * 2f)) * 18f
+                        drawCircle(Color(0x9922C55E), pulseR, mPt.pt, style = Stroke(2.5f))
+                    }
+                    if (pPt.valid) {
+                        val mPaint = android.graphics.Paint().apply {
+                            isAntiAlias = true
+                            textAlign = android.graphics.Paint.Align.CENTER
+                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                            color = if (inp.motionDetected) android.graphics.Color.rgb(74, 222, 128) else android.graphics.Color.rgb(148, 163, 184)
+                            textSize = 13f
+                        }
+                        drawContext.canvas.nativeCanvas.drawText(if (inp.motionDetected) "MOTION!" else "IDLE", pPt.pt.x, pPt.pt.y - 8f, mPaint)
+                    }
+                }
+            }
+
+            ComponentType.FLAME_SENSOR -> {
+                // Blue PCB + Black IR Photodiode + 3D Candle & Animated Flickering Flame
+                val fire = inp.analogLevel.coerceIn(0f, 1f)
+                addLitBox(sceneQuads, Vec3(wx, wy, 0.022f), Vec3(hx, hy, 0.018f), rot, Color(0xFF0369A1), Color(0xFF0F172A), Color(0xFF1E293B), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                addLitCylinder(sceneQuads, pLocal(0f, -hy * 0.4f, 0.048f), 0.018f, 0.022f, Color(0xFF1E293B), Color(0xFF020617), camTarget, segs = 8)
+                // White Wax Candle in front of sensor
+                addLitCylinder(sceneQuads, pLocal(0f, -hy * 1.45f, 0.065f), 0.036f, 0.062f, Color(0xFFF8FAFC), Color(0xFFCBD5E1), camTarget, segs = 10)
+                postEffects += {
+                    val wickPt = project3D(pLocal(0f, -hy * 1.45f, 0.135f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    if (wickPt.valid) {
+                        if (fire > 0.05f) {
+                            val flicker = sin(animPhase * 4.5f) * 4f
+                            val fH = 18f + fire * 34f
+                            drawCircle(Color(0xFFF97316).copy(alpha = fire * 0.45f), fH * 0.7f, Offset(wickPt.pt.x, wickPt.pt.y - fH * 0.4f))
+                            val flamePath = Path().apply {
+                                moveTo(wickPt.pt.x - 10f * fire, wickPt.pt.y)
+                                lineTo(wickPt.pt.x + flicker, wickPt.pt.y - fH)
+                                lineTo(wickPt.pt.x + 10f * fire, wickPt.pt.y)
+                                close()
+                            }
+                            drawPath(flamePath, Color(0xFFFB923C))
+                            drawCircle(Color(0xFFFDE047), 6f * fire, Offset(wickPt.pt.x + flicker * 0.4f, wickPt.pt.y - fH * 0.3f))
+                        }
+                        val fPaint = android.graphics.Paint().apply {
+                            isAntiAlias = true
+                            textAlign = android.graphics.Paint.Align.CENTER
+                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                            color = android.graphics.Color.rgb(251, 146, 60)
+                            textSize = 13f
+                        }
+                        drawContext.canvas.nativeCanvas.drawText("FLAME ${(fire * 100).roundToInt()}%", wickPt.pt.x, wickPt.pt.y - 44f, fPaint)
+                    }
+                }
+            }
+
+            ComponentType.MQ2_GAS -> {
+                // Red PCB + Silver Stainless Wire Mesh Gas Dome + Rising 3D Smoke Puffs
+                val gas = inp.analogLevel.coerceIn(0f, 1f)
+                addLitBox(sceneQuads, Vec3(wx, wy, 0.022f), Vec3(hx, hy, 0.018f), rot, Color(0xFFB91C1C), Color(0xFF7F1D1D), Color(0xFF991B1B), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                addLitCylinder(sceneQuads, pLocal(0f, 0f, 0.068f), hx * 0.52f, 0.044f, Color(0xFFE2E8F0), Color(0xFF94A3B8), camTarget, segs = 12, edgeColor = Color(0x88334155))
+                postEffects += {
+                    val gBase = project3D(pLocal(0f, 0f, 0.13f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    if (gBase.valid) {
+                        if (gas > 0.05f) {
+                            for (puff in 0..3) {
+                                val phase = ((animPhase * 0.45f + puff * 0.25f) % 1f)
+                                val py = gBase.pt.y - phase * 65f
+                                val px = gBase.pt.x + sin(animPhase * 2f + puff * 1.4f) * 14f
+                                val alpha = ((1f - phase) * gas * 0.65f).coerceIn(0f, 0.7f)
+                                drawCircle(Color(0xFFCBD5E1).copy(alpha = alpha), 10f + phase * 18f * gas, Offset(px, py))
+                            }
+                        }
+                        val gPaint = android.graphics.Paint().apply {
+                            isAntiAlias = true
+                            textAlign = android.graphics.Paint.Align.CENTER
+                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                            color = android.graphics.Color.rgb(226, 232, 240)
+                            textSize = 13f
+                        }
+                        drawContext.canvas.nativeCanvas.drawText("GAS ${(gas * 100).roundToInt()}%", gBase.pt.x, gBase.pt.y - 54f, gPaint)
+                    }
+                }
+            }
+
+            ComponentType.HALL_MAGNETIC -> {
+                // PCB + Hall Effect IC + 3D Red/Blue Bar Magnet moving close when switchOn == true
+                val near = inp.switchOn
+                addLitBox(sceneQuads, Vec3(wx, wy, 0.022f), Vec3(hx, hy, 0.018f), rot, Color(0xFF0369A1), Color(0xFF0F172A), Color(0xFF1E293B), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                addLitBox(sceneQuads, pLocal(0f, 0f, 0.046f), Vec3(0.018f, 0.018f, 0.010f), rot, Color(0xFF020617), Color(0xFF0F172A), Color(0xFF1E293B), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                val magY = if (near) -hy * 1.15f else -hy * 2.05f
+                addLitBox(sceneQuads, pLocal(-0.045f, magY, 0.052f), Vec3(0.045f, 0.032f, 0.026f), rot, Color(0xFFEF4444), Color(0xFF991B1B), Color(0xFFDC2626), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                addLitBox(sceneQuads, pLocal(+0.045f, magY, 0.052f), Vec3(0.045f, 0.032f, 0.026f), rot, Color(0xFF3B82F6), Color(0xFF1E3A8A), Color(0xFF2563EB), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                postEffects += {
+                    val mPt = project3D(pLocal(0f, magY, 0.11f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    if (mPt.valid) {
+                        if (near) drawCircle(Color(0x8838BDF8), 22f, mPt.pt, style = Stroke(2.2f))
+                        val mPaint = android.graphics.Paint().apply {
+                            isAntiAlias = true
+                            textAlign = android.graphics.Paint.Align.CENTER
+                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                            color = android.graphics.Color.WHITE
+                            textSize = 13f
+                        }
+                        drawContext.canvas.nativeCanvas.drawText(if (near) "N|S NEAR" else "N|S FAR", mPt.pt.x, mPt.pt.y, mPaint)
+                    }
+                }
+            }
+
+            ComponentType.DHT22, ComponentType.NTC_TEMP, ComponentType.DS18B20_TEMP -> {
+                // Temperature Sensor Body + 3D Color-Shifting Vertical Thermometer Column
+                val tFrac = (inp.tempC / 60f).coerceIn(0f, 1f)
+                val bodyCol = if (part.type == ComponentType.DHT22) Color(0xFFF8FAFC) else Color(0xFF0369A1)
+                addLitBox(sceneQuads, Vec3(wx, wy, 0.024f), Vec3(hx, hy, 0.020f), rot, bodyCol, Color(0xFF334155), Color(0xFF475569), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                val thermCol = when {
+                    inp.tempC >= 35f -> Color(0xFFEF4444)
+                    inp.tempC >= 20f -> Color(0xFFF59E0B)
+                    else -> Color(0xFF38BDF8)
+                }
+                addLitCylinder(sceneQuads, pLocal(+hx * 1.15f, 0f, 0.085f), 0.022f, 0.08f * tFrac.coerceAtLeast(0.15f), thermCol, thermCol, camTarget, segs = 8)
+                postEffects += {
+                    val tPt = project3D(pLocal(+hx * 1.15f, 0f, 0.19f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    if (tPt.valid) {
+                        val tPaint = android.graphics.Paint().apply {
+                            isAntiAlias = true
+                            textAlign = android.graphics.Paint.Align.CENTER
+                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                            color = android.graphics.Color.WHITE
+                            textSize = 13f
+                        }
+                        drawContext.canvas.nativeCanvas.drawText("${inp.tempC.roundToInt()}°C", tPt.pt.x, tPt.pt.y, tPaint)
+                    }
+                }
+            }
+
+            ComponentType.SOUND_SENSOR -> {
+                // Electret Microphone + Pulsing Acoustic Waves
+                val snd = inp.analogLevel.coerceIn(0f, 1f)
+                addLitBox(sceneQuads, Vec3(wx, wy, 0.022f), Vec3(hx, hy, 0.018f), rot, Color(0xFF0369A1), Color(0xFF0F172A), Color(0xFF1E293B), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                addLitCylinder(sceneQuads, pLocal(0f, -hy * 0.25f, 0.062f), hx * 0.42f, 0.028f, Color(0xFF1E293B), Color(0xFFCBD5E1), camTarget, segs = 10)
+                postEffects += {
+                    val sPt = project3D(pLocal(0f, -hy * 0.25f, 0.11f), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                    if (sPt.valid && snd > 0.05f) {
+                        val r = 12f + abs(sin(animPhase * 3f)) * 28f * snd
+                        drawCircle(Color(0xAA2DD4BF), r, sPt.pt, style = Stroke(2.5f))
+                        drawCircle(Color(0x7738BDF8), r + 10f, sPt.pt, style = Stroke(2f))
+                    }
+                }
+            }
+
+            ComponentType.IR_OBSTACLE -> {
+                val blocked = inp.switchOn
+                addLitBox(sceneQuads, Vec3(wx, wy, 0.022f), Vec3(hx, hy, 0.018f), rot, Color(0xFF0369A1), Color(0xFF0F172A), Color(0xFF1E293B), camTarget, w, h, yawDeg, pitchDeg, camDist)
+                addLitCylinder(sceneQuads, pLocal(-0.028f, -hy * 0.65f, 0.052f), 0.014f, 0.020f, Color(0xFF020617), Color(0xFF0F172A), camTarget, segs = 8)
+                addLitCylinder(sceneQuads, pLocal(+0.028f, -hy * 0.65f, 0.052f), 0.014f, 0.020f, Color(0xFFE2E8F0), Color(0xFF94A3B8), camTarget, segs = 8)
+                val cardY = if (blocked) -hy * 1.25f else -hy * 2.15f
+                addLitBox(sceneQuads, pLocal(0f, cardY, 0.068f), Vec3(hx * 0.72f, 0.012f, 0.056f), rot, Color(0xFFF8FAFC), Color(0xFFCBD5E1), Color(0xFFE2E8F0), camTarget, w, h, yawDeg, pitchDeg, camDist)
+            }
+
             else -> {
-                // Remaining Sensors, Logic Gates, Keypad, NeoPixel Ring, Camera OV7670, etc.
+                // Remaining Logic Gates, Keypad, NeoPixel Ring, Air Pressure, RTC, etc.
                 val modCol = when (part.type.category) {
                     ComponentCategory.SENSOR -> Color(0xFF0369A1)
                     ComponentCategory.LOGIC -> Color(0xFF334155)
@@ -489,13 +856,7 @@ internal fun DrawScope.renderCircuit3DWorkbench(
                     else -> Color(0xFF475569)
                 }
                 addLitBox(sceneQuads, Vec3(wx, wy, 0.024f), Vec3(hx, hy, 0.020f), rot, modCol, Color(0xFF0F172A), Color(0xFF1E293B), camTarget, w, h, yawDeg, pitchDeg, camDist, Color(0x5538BDF8))
-                // Top sensor element / dome / IC chip
-                val topElCol = when (part.type) {
-                    ComponentType.DHT22 -> Color(0xFFF8FAFC)
-                    ComponentType.MQ2_GAS -> Color(0xFFCBD5E1)
-                    ComponentType.PIR_MOTION -> Color(0xFFE2E8F0)
-                    else -> Color(0xFF1E293B)
-                }
+                val topElCol = if (part.type == ComponentType.AIR_PRESSURE_MPS20N) Color(0xFFE2E8F0) else Color(0xFF1E293B)
                 addLitBox(sceneQuads, pLocal(0f, 0f, 0.056f), Vec3(hx * 0.46f, hy * 0.46f, 0.018f), rot, topElCol, Color(0xFF334155), Color(0xFF475569), camTarget, w, h, yawDeg, pitchDeg, camDist)
             }
         }

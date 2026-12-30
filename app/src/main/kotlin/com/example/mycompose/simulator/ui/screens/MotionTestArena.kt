@@ -1712,7 +1712,7 @@ fun MotionTestArena(
                 }
             }
 
-            // Compact Interactive Controls inside 3D Circuit Bench (Buttons, Pots, Switches, Ultrasonic)
+            // Compact Interactive Controls inside 3D Circuit Bench (Buttons, Switches, Water Tank, Soil Pot, Light, Motion, Ultrasonic, etc.)
             if (mode == ArenaVehicleMode.BENCH && onUpdatePartInput != null) {
                 val benchControls = diagram.parts.filter {
                     it.type in setOf(
@@ -1720,11 +1720,23 @@ fun MotionTestArena(
                         ComponentType.TOUCH_TTP223,
                         ComponentType.SLIDE_SWITCH,
                         ComponentType.POTENTIOMETER,
+                        ComponentType.ROTARY_ENCODER,
                         ComponentType.ULTRASONIC_HCSR04,
                         ComponentType.LDR_SENSOR,
+                        ComponentType.RAIN_SENSOR,
+                        ComponentType.SOIL_MOISTURE,
+                        ComponentType.PIR_MOTION,
+                        ComponentType.FLAME_SENSOR,
+                        ComponentType.MQ2_GAS,
+                        ComponentType.HALL_MAGNETIC,
+                        ComponentType.IR_OBSTACLE,
+                        ComponentType.SOUND_SENSOR,
+                        ComponentType.DHT22,
+                        ComponentType.NTC_TEMP,
+                        ComponentType.DS18B20_TEMP,
                         ComponentType.AIR_PRESSURE_MPS20N
                     )
-                }.take(3)
+                }.take(5)
                 if (benchControls.isNotEmpty()) {
                     Row(
                         modifier = Modifier
@@ -1737,22 +1749,37 @@ fun MotionTestArena(
                         benchControls.forEach { part ->
                             val st = componentInputs[part.id] ?: ComponentInputState()
                             when (part.type) {
-                                ComponentType.PUSHBUTTON, ComponentType.TOUCH_TTP223, ComponentType.SLIDE_SWITCH -> {
-                                    val active = if (part.type == ComponentType.SLIDE_SWITCH) st.switchOn else st.pressed
+                                ComponentType.PUSHBUTTON, ComponentType.TOUCH_TTP223, ComponentType.SLIDE_SWITCH,
+                                ComponentType.PIR_MOTION, ComponentType.HALL_MAGNETIC, ComponentType.IR_OBSTACLE -> {
+                                    val active = when (part.type) {
+                                        ComponentType.SLIDE_SWITCH, ComponentType.HALL_MAGNETIC, ComponentType.IR_OBSTACLE -> st.switchOn
+                                        ComponentType.PIR_MOTION -> st.motionDetected
+                                        else -> st.pressed
+                                    }
+                                    val chipLabel = when (part.type) {
+                                        ComponentType.PIR_MOTION -> if (active) "Motion: ACTIVE" else "Motion: IDLE"
+                                        ComponentType.HALL_MAGNETIC -> if (active) "Magnet: NEAR" else "Magnet: FAR"
+                                        ComponentType.IR_OBSTACLE -> if (active) "Obstacle: YES" else "Obstacle: NO"
+                                        else -> "${part.type.displayName.take(8)}: ${if (active) "ON" else "OFF"}"
+                                    }
                                     Surface(
                                         onClick = {
-                                            onUpdatePartInput(
-                                                part.id,
-                                                if (part.type == ComponentType.SLIDE_SWITCH) st.copy(switchOn = !st.switchOn)
-                                                else st.copy(pressed = !st.pressed)
-                                            )
+                                            val updated = when (part.type) {
+                                                ComponentType.SLIDE_SWITCH, ComponentType.HALL_MAGNETIC, ComponentType.IR_OBSTACLE ->
+                                                    st.copy(switchOn = !st.switchOn)
+                                                ComponentType.PIR_MOTION ->
+                                                    st.copy(motionDetected = !st.motionDetected)
+                                                else ->
+                                                    st.copy(pressed = !st.pressed)
+                                            }
+                                            onUpdatePartInput(part.id, updated)
                                         },
                                         shape = RoundedCornerShape(8.dp),
                                         color = if (active) Color(0xFF10B981) else Color(0xDD0F172A),
                                         border = BorderStroke(1.dp, if (active) Color(0xFF34D399) else Color(0xFF475569))
                                     ) {
                                         Text(
-                                            text = "${part.type.displayName.take(8)}: ${if (active) "ON" else "OFF"}",
+                                            text = chipLabel,
                                             color = Color.White,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
@@ -1766,8 +1793,8 @@ fun MotionTestArena(
                                         shape = RoundedCornerShape(8.dp),
                                         border = BorderStroke(1.dp, Color(0xFF334155))
                                     ) {
-                                        Column(modifier = Modifier.width(120.dp).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                                            Text("Dist: ${st.distanceCm.roundToInt()}cm", color = Color(0xFF38BDF8), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        Column(modifier = Modifier.width(124.dp).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                                            Text("Obj Dist: ${st.distanceCm.roundToInt()}cm", color = Color(0xFF38BDF8), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                             Slider(
                                                 value = st.distanceCm,
                                                 onValueChange = { onUpdatePartInput(part.id, st.copy(distanceCm = it)) },
@@ -1782,14 +1809,46 @@ fun MotionTestArena(
                                         }
                                     }
                                 }
-                                else -> {
+                                ComponentType.DHT22, ComponentType.NTC_TEMP, ComponentType.DS18B20_TEMP -> {
                                     Surface(
                                         color = Color(0xDD0F172A),
                                         shape = RoundedCornerShape(8.dp),
                                         border = BorderStroke(1.dp, Color(0xFF334155))
                                     ) {
                                         Column(modifier = Modifier.width(115.dp).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                                            Text("Val: ${(st.analogLevel * 100).roundToInt()}%", color = Color(0xFF2DD4BF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                            Text("Temp: ${st.tempC.roundToInt()}°C", color = Color(0xFFFBBF24), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                            Slider(
+                                                value = st.tempC,
+                                                onValueChange = { onUpdatePartInput(part.id, st.copy(tempC = it)) },
+                                                valueRange = 0f..60f,
+                                                colors = SliderDefaults.colors(
+                                                    thumbColor = Color(0xFFF59E0B),
+                                                    activeTrackColor = Color(0xFFEF4444),
+                                                    inactiveTrackColor = Color(0xFF1E293B)
+                                                ),
+                                                modifier = Modifier.height(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                else -> {
+                                    val sliderLabel = when (part.type) {
+                                        ComponentType.RAIN_SENSOR -> "Water: ${(st.analogLevel * 100).roundToInt()}%"
+                                        ComponentType.SOIL_MOISTURE -> "Soil: ${(st.analogLevel * 100).roundToInt()}%"
+                                        ComponentType.LDR_SENSOR -> "Light: ${(st.analogLevel * 100).roundToInt()}%"
+                                        ComponentType.FLAME_SENSOR -> "Flame: ${(st.analogLevel * 100).roundToInt()}%"
+                                        ComponentType.MQ2_GAS -> "Gas: ${(st.analogLevel * 100).roundToInt()}%"
+                                        ComponentType.SOUND_SENSOR -> "Sound: ${(st.analogLevel * 100).roundToInt()}%"
+                                        ComponentType.AIR_PRESSURE_MPS20N -> "Air: ${(st.analogLevel * 400).roundToInt()}kPa"
+                                        else -> "Val: ${(st.analogLevel * 100).roundToInt()}%"
+                                    }
+                                    Surface(
+                                        color = Color(0xDD0F172A),
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, Color(0xFF334155))
+                                    ) {
+                                        Column(modifier = Modifier.width(120.dp).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                                            Text(sliderLabel, color = Color(0xFF2DD4BF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                             Slider(
                                                 value = st.analogLevel,
                                                 onValueChange = { onUpdatePartInput(part.id, st.copy(analogLevel = it)) },
