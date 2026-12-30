@@ -27,16 +27,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mycompose.simulator.ui.components.ArduinoLabLogo
 import com.example.mycompose.simulator.ui.components.Lab3DBackground
-import com.example.mycompose.simulator.ui.theme.ArduinoTeal
-import com.example.mycompose.simulator.ui.theme.LabCardTop
-import com.example.mycompose.simulator.ui.theme.NeonCyan
-import com.example.mycompose.simulator.ui.theme.NeonTeal
-import com.example.mycompose.simulator.ui.theme.TextPrimary
-import com.example.mycompose.simulator.ui.theme.TextSecondary
+import com.example.mycompose.simulator.ui.theme.LocalLabPalette
 import kotlinx.coroutines.delay
 
 @Composable
 fun SplashScreen(onFinished: () -> Unit) {
+    val p = LocalLabPalette.current
     LaunchedEffect(Unit) {
         delay(1000L)
         onFinished()
@@ -57,8 +53,8 @@ fun SplashScreen(onFinished: () -> Unit) {
                         .background(
                             Brush.radialGradient(
                                 colors = listOf(
-                                    NeonCyan.copy(alpha = 0.28f),
-                                    ArduinoTeal.copy(alpha = 0.14f),
+                                    p.accentCyan.copy(alpha = 0.25f),
+                                    p.accentTeal.copy(alpha = 0.14f),
                                     Color.Transparent
                                 )
                             ),
@@ -67,11 +63,11 @@ fun SplashScreen(onFinished: () -> Unit) {
                 )
                 Surface(
                     shape = CircleShape,
-                    color = LabCardTop,
-                    border = BorderStroke(1.5.dp, NeonCyan.copy(alpha = 0.45f)),
+                    color = p.cardTop,
+                    border = BorderStroke(1.5.dp, p.accentCyan.copy(alpha = 0.45f)),
                     modifier = Modifier
                         .size(200.dp)
-                        .shadow(16.dp, CircleShape, spotColor = NeonCyan)
+                        .shadow(16.dp, CircleShape, spotColor = p.accentCyan)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         ArduinoLabLogo(size = 170.dp)
@@ -81,19 +77,19 @@ fun SplashScreen(onFinished: () -> Unit) {
             Spacer(modifier = Modifier.height(24.dp))
             Text(
                 text = "Arduino Lab 3D",
-                color = TextPrimary,
+                color = p.textPrimary,
                 fontSize = 28.sp,
                 fontWeight = FontWeight.ExtraBold
             )
             Spacer(modifier = Modifier.height(10.dp))
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = LabCardTop,
-                border = BorderStroke(1.dp, NeonTeal.copy(alpha = 0.45f))
+                color = p.cardTop,
+                border = BorderStroke(1.dp, p.accentTeal.copy(alpha = 0.55f))
             ) {
                 Text(
                     text = "Circuits  •  IDE  •  ESP32  •  3D Arena",
-                    color = NeonTeal,
+                    color = p.accentTeal,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
@@ -102,7 +98,7 @@ fun SplashScreen(onFinished: () -> Unit) {
             Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = "Offline Native Hardware Studio",
-                color = TextSecondary,
+                color = p.textSecondary,
                 fontSize = 12.sp
             )
         }

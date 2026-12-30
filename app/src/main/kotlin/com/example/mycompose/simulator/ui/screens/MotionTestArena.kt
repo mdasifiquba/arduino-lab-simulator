@@ -62,6 +62,7 @@ import com.example.mycompose.simulator.model.CircuitDiagram
 import com.example.mycompose.simulator.model.ComponentType
 import com.example.mycompose.simulator.ui.theme.ActionBlue
 import com.example.mycompose.simulator.ui.theme.ArduinoTeal
+import com.example.mycompose.simulator.ui.theme.LocalLabPalette
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
@@ -838,10 +839,11 @@ fun MotionTestArena(
         }
     }
 
+    val p = LocalLabPalette.current
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0B111E))
+            .background(p.bgTop)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -854,13 +856,13 @@ fun MotionTestArena(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = if (is3DView) "3D Proving Ground" else "2D Tactical Map",
-                    color = Color(0xFF64FFDA),
+                    color = p.accentTeal,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = "16m × 16m Arena • ${if (manualPlay) "Manual Pad" else "Arduino Auto"}",
-                    color = Color(0xFF94A3B8),
+                    color = p.textSecondary,
                     fontSize = 10.sp
                 )
             }
@@ -869,12 +871,12 @@ fun MotionTestArena(
                     Surface(
                         onClick = { manualPlay = !manualPlay },
                         shape = RoundedCornerShape(8.dp),
-                        color = if (manualPlay) Color(0xFF10B981) else Color(0xFF1E293B),
-                        border = BorderStroke(1.dp, if (manualPlay) Color(0xFF34D399) else Color(0xFF475569))
+                        color = if (manualPlay) Color(0xFF10B981) else p.cardTop,
+                        border = BorderStroke(1.dp, if (manualPlay) Color(0xFF34D399) else p.border)
                     ) {
                         Text(
                             text = if (manualPlay) "Manual" else "Auto",
-                            color = Color.White,
+                            color = if (manualPlay) Color.White else p.textPrimary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
@@ -884,11 +886,12 @@ fun MotionTestArena(
                 Surface(
                     onClick = { is3DView = !is3DView },
                     shape = RoundedCornerShape(8.dp),
-                    color = if (is3DView) Color(0xFF7C3AED) else Color(0xFF334155)
+                    color = if (is3DView) Color(0xFF7C3AED) else p.cardTop,
+                    border = BorderStroke(1.dp, if (is3DView) Color(0xFF8B5CF6) else p.border)
                 ) {
                     Text(
                         text = if (is3DView) "3D" else "2D",
-                        color = Color.White,
+                        color = if (is3DView) Color.White else p.textPrimary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
@@ -902,17 +905,17 @@ fun MotionTestArena(
                         collisionBanner = null; collisionCount = 0; collisionTicks = 0
                         camYawDeg = 32f; camPitchDeg = 24f; camZoom = 1.0f
                     },
-                    border = BorderStroke(1.dp, Color(0xFF334155)),
+                    border = BorderStroke(1.dp, p.border),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text("Reset", color = Color.White, fontSize = 10.sp)
+                    Text("Reset", color = p.textPrimary, fontSize = 10.sp)
                 }
                 Button(
                     onClick = { if (isRunning) onStopSim() else onStartSim() },
                     colors = ButtonDefaults.buttonColors(containerColor = if (isRunning) Color(0xFFE53935) else ActionBlue),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text(if (isRunning) "Stop" else "Run", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(if (isRunning) "Stop" else "Run", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -960,8 +963,8 @@ fun MotionTestArena(
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = ArduinoTeal,
                         selectedLabelColor = Color.White,
-                        containerColor = Color(0xFF1E293B),
-                        labelColor = Color(0xFFCBD5E1)
+                        containerColor = p.cardTop,
+                        labelColor = p.textSecondary
                     )
                 )
             }

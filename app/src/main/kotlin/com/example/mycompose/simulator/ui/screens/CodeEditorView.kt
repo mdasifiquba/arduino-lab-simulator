@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -49,17 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.example.mycompose.simulator.ui.components.ArduinoSyntaxVisualTransformation
 import com.example.mycompose.simulator.ui.components.Card3D
 import com.example.mycompose.simulator.ui.theme.ArduinoTeal
-import com.example.mycompose.simulator.ui.theme.CardBorder
-import com.example.mycompose.simulator.ui.theme.CodeBg
-import com.example.mycompose.simulator.ui.theme.LabBgMid
-import com.example.mycompose.simulator.ui.theme.LabCardSocket
-import com.example.mycompose.simulator.ui.theme.LabCardTop
-import com.example.mycompose.simulator.ui.theme.LabDockBg
-import com.example.mycompose.simulator.ui.theme.NeonCyan
-import com.example.mycompose.simulator.ui.theme.NeonPurple
-import com.example.mycompose.simulator.ui.theme.NeonTeal
-import com.example.mycompose.simulator.ui.theme.TextPrimary
-import com.example.mycompose.simulator.ui.theme.TextSecondary
+import com.example.mycompose.simulator.ui.theme.LocalLabPalette
 
 enum class CodeSubTab(val label: String) {
     SKETCH("sketch.ino"),
@@ -91,6 +80,7 @@ fun CodeEditorView(
     onApplyDiagramJson: (String) -> String?,
     modifier: Modifier = Modifier
 ) {
+    val p = LocalLabPalette.current
     var subTab by remember { mutableStateOf(CodeSubTab.SKETCH) }
     var editedJson by remember(diagramJson) { mutableStateOf(diagramJson) }
     var jsonStatus by remember { mutableStateOf<String?>(null) }
@@ -101,16 +91,16 @@ fun CodeEditorView(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(CodeBg)
+            .background(p.codeBg)
     ) {
         TabRow(
             selectedTabIndex = subTab.ordinal,
-            containerColor = LabDockBg,
-            contentColor = NeonCyan,
+            containerColor = p.dockBg,
+            contentColor = p.accentCyan,
             indicator = { tabPositions ->
                 TabRowDefaults.SecondaryIndicator(
                     modifier = Modifier.tabIndicatorOffset(tabPositions[subTab.ordinal]),
-                    color = NeonCyan,
+                    color = p.accentCyan,
                     height = 2.5.dp
                 )
             }
@@ -124,7 +114,7 @@ fun CodeEditorView(
                             text = t.label,
                             fontSize = 12.sp,
                             fontWeight = if (subTab == t) FontWeight.Bold else FontWeight.Medium,
-                            color = if (subTab == t) NeonCyan else TextSecondary
+                            color = if (subTab == t) p.accentCyan else p.textSecondary
                         )
                     }
                 )
@@ -136,7 +126,7 @@ fun CodeEditorView(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(LabBgMid)
+                        .background(p.bgMid)
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -162,20 +152,20 @@ fun CodeEditorView(
                         Surface(
                             onClick = { onSketchChange(sketchCode + "\n" + snippet) },
                             shape = RoundedCornerShape(8.dp),
-                            color = LabCardTop,
-                            border = BorderStroke(1.dp, CardBorder)
+                            color = p.cardTop,
+                            border = BorderStroke(1.dp, p.border)
                         ) {
                             Text(
                                 text = label,
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
-                                color = NeonTeal,
+                                color = p.accentTeal,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
                     }
                 }
-                HorizontalDivider(color = CardBorder)
+                HorizontalDivider(color = p.border)
 
                 val vScroll = rememberScrollState()
                 val hScroll = rememberScrollState()
@@ -194,20 +184,20 @@ fun CodeEditorView(
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 13.sp,
                                 lineHeight = 20.sp,
-                                color = TextSecondary
+                                color = p.textSecondary
                             )
                         }
                     }
                     BasicTextField(
                         value = sketchCode,
                         onValueChange = onSketchChange,
-                        cursorBrush = SolidColor(NeonCyan),
-                        visualTransformation = remember { ArduinoSyntaxVisualTransformation() },
+                        cursorBrush = SolidColor(p.accentCyan),
+                        visualTransformation = remember(p.isDark) { ArduinoSyntaxVisualTransformation(p.isDark) },
                         textStyle = TextStyle(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp,
                             lineHeight = 20.sp,
-                            color = TextPrimary
+                            color = p.textPrimary
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -239,10 +229,10 @@ fun CodeEditorView(
                                 jsonStatus = "Copied diagram.json"
                             },
                             shape = RoundedCornerShape(8.dp),
-                            color = LabCardTop,
-                            border = BorderStroke(1.dp, CardBorder)
+                            color = p.cardTop,
+                            border = BorderStroke(1.dp, p.border)
                         ) {
-                            Text("Copy", fontSize = 12.sp, color = NeonCyan, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                            Text("Copy", fontSize = 12.sp, color = p.accentCyan, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                         }
                         Surface(
                             onClick = {
@@ -255,24 +245,24 @@ fun CodeEditorView(
                                 context.startActivity(Intent.createChooser(sendIntent, "Export Project"))
                             },
                             shape = RoundedCornerShape(8.dp),
-                            color = LabCardTop,
-                            border = BorderStroke(1.dp, CardBorder)
+                            color = p.cardTop,
+                            border = BorderStroke(1.dp, p.border)
                         ) {
-                            Text("Share", fontSize = 12.sp, color = NeonTeal, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                            Text("Share", fontSize = 12.sp, color = p.accentTeal, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                         }
                         jsonStatus?.let {
                             Text(
                                 text = it,
                                 fontSize = 11.sp,
-                                color = if (it.startsWith("Error")) Color(0xFFF87171) else NeonTeal
+                                color = if (it.startsWith("Error")) Color(0xFFDC2626) else p.accentTeal
                             )
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Surface(
-                        color = LabCardSocket,
+                        color = p.cardSocket,
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, CardBorder),
+                        border = BorderStroke(1.dp, p.border),
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -286,12 +276,12 @@ fun CodeEditorView(
                             BasicTextField(
                                 value = editedJson,
                                 onValueChange = { editedJson = it },
-                                cursorBrush = SolidColor(NeonCyan),
+                                cursorBrush = SolidColor(p.accentCyan),
                                 textStyle = TextStyle(
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 12.sp,
                                     lineHeight = 18.sp,
-                                    color = TextPrimary
+                                    color = p.textPrimary
                                 ),
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -310,12 +300,12 @@ fun CodeEditorView(
                             text = "Built-in Offline Libraries (Pre-installed)",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = NeonCyan
+                            color = p.accentCyan
                         )
                     }
                     items(builtinLibraries, key = { it.header }) { lib ->
                         Card3D(
-                            accentColor = NeonPurple,
+                            accentColor = p.accentPurple,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -323,10 +313,10 @@ fun CodeEditorView(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(lib.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextPrimary)
-                                    Text(lib.header, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = NeonTeal)
+                                    Text(lib.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = p.textPrimary)
+                                    Text(lib.header, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = p.accentTeal)
                                     Spacer(modifier = Modifier.height(2.dp))
-                                    Text(lib.description, fontSize = 12.sp, color = TextSecondary)
+                                    Text(lib.description, fontSize = 12.sp, color = p.textSecondary)
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Surface(
@@ -337,14 +327,14 @@ fun CodeEditorView(
                                         subTab = CodeSubTab.SKETCH
                                     },
                                     shape = RoundedCornerShape(8.dp),
-                                    color = ArduinoTeal.copy(alpha = 0.25f),
-                                    border = BorderStroke(1.dp, NeonTeal)
+                                    color = p.chipFillActive,
+                                    border = BorderStroke(1.dp, p.accentTeal)
                                 ) {
                                     Text(
                                         text = "Include",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White,
+                                        color = p.accentTeal,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
                                 }

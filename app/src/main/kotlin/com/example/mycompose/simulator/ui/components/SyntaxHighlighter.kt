@@ -35,43 +35,39 @@ object ArduinoSyntaxHighlighter {
         "SSD1306_SWITCHCAPVCC", "A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7"
     )
 
-    private val keywordColor = Color(0xFF22D3EE)
-    private val builtinColor = Color(0xFF60A5FA)
-    private val constantColor = Color(0xFF34D399)
-    private val preprocColor = Color(0xFFC084FC)
-    private val stringColor = Color(0xFF4ADE80)
-    private val numberColor = Color(0xFFFB923C)
-    private val commentColor = Color(0xFF64748B)
-    private val defaultColor = Color(0xFFE2E8F0)
+    fun highlight(code: String, darkTheme: Boolean = false): AnnotatedString = buildAnnotatedString {
+        val kwCol = if (darkTheme) Color(0xFF22D3EE) else Color(0xFF00838F)
+        val biCol = if (darkTheme) Color(0xFF60A5FA) else Color(0xFF1565C0)
+        val cstCol = if (darkTheme) Color(0xFF34D399) else Color(0xFF00897B)
+        val preCol = if (darkTheme) Color(0xFFC084FC) else Color(0xFF7B1FA2)
+        val strCol = if (darkTheme) Color(0xFF4ADE80) else Color(0xFF2E7D32)
+        val numCol = if (darkTheme) Color(0xFFFB923C) else Color(0xFFE65100)
+        val cmtCol = Color(0xFF64748B)
+        val defCol = if (darkTheme) Color(0xFFE2E8F0) else Color(0xFF0F172A)
 
-    fun highlight(code: String): AnnotatedString = buildAnnotatedString {
         append(code)
         val n = code.length
         var i = 0
         while (i < n) {
             val c = code[i]
             when {
-                // Line comment
                 c == '/' && i + 1 < n && code[i + 1] == '/' -> {
                     val start = i
                     while (i < n && code[i] != '\n') i++
-                    addStyle(SpanStyle(color = commentColor, fontStyle = FontStyle.Italic), start, i)
+                    addStyle(SpanStyle(color = cmtCol, fontStyle = FontStyle.Italic), start, i)
                 }
-                // Block comment
                 c == '/' && i + 1 < n && code[i + 1] == '*' -> {
                     val start = i
                     i += 2
                     while (i + 1 < n && !(code[i] == '*' && code[i + 1] == '/')) i++
                     i = (i + 2).coerceAtMost(n)
-                    addStyle(SpanStyle(color = commentColor, fontStyle = FontStyle.Italic), start, i)
+                    addStyle(SpanStyle(color = cmtCol, fontStyle = FontStyle.Italic), start, i)
                 }
-                // Preprocessor directive (#include, #define)
                 c == '#' -> {
                     val start = i
                     while (i < n && !code[i].isWhitespace()) i++
-                    addStyle(SpanStyle(color = preprocColor, fontWeight = FontWeight.Bold), start, i)
+                    addStyle(SpanStyle(color = preCol, fontWeight = FontWeight.Bold), start, i)
                 }
-                // String literal
                 c == '"' -> {
                     val start = i
                     i++
@@ -80,9 +76,8 @@ object ArduinoSyntaxHighlighter {
                         i++
                     }
                     if (i < n && code[i] == '"') i++
-                    addStyle(SpanStyle(color = stringColor), start, i)
+                    addStyle(SpanStyle(color = strCol), start, i)
                 }
-                // Char literal
                 c == '\'' -> {
                     val start = i
                     i++
@@ -91,24 +86,22 @@ object ArduinoSyntaxHighlighter {
                         i++
                     }
                     if (i < n && code[i] == '\'') i++
-                    addStyle(SpanStyle(color = stringColor), start, i)
+                    addStyle(SpanStyle(color = strCol), start, i)
                 }
-                // Numbers (dec, hex, bin, float)
                 c.isDigit() -> {
                     val start = i
                     while (i < n && (code[i].isLetterOrDigit() || code[i] == '.')) i++
-                    addStyle(SpanStyle(color = numberColor), start, i)
+                    addStyle(SpanStyle(color = numCol), start, i)
                 }
-                // Identifiers / Keywords
                 c.isLetter() || c == '_' -> {
                     val start = i
                     while (i < n && (code[i].isLetterOrDigit() || code[i] == '_')) i++
                     val word = code.substring(start, i)
                     when (word) {
-                        in keywords -> addStyle(SpanStyle(color = keywordColor, fontWeight = FontWeight.Bold), start, i)
-                        in builtins -> addStyle(SpanStyle(color = builtinColor, fontWeight = FontWeight.SemiBold), start, i)
-                        in constants -> addStyle(SpanStyle(color = constantColor, fontWeight = FontWeight.Bold), start, i)
-                        else -> addStyle(SpanStyle(color = defaultColor), start, i)
+                        in keywords -> addStyle(SpanStyle(color = kwCol, fontWeight = FontWeight.Bold), start, i)
+                        in builtins -> addStyle(SpanStyle(color = biCol, fontWeight = FontWeight.SemiBold), start, i)
+                        in constants -> addStyle(SpanStyle(color = cstCol, fontWeight = FontWeight.Bold), start, i)
+                        else -> addStyle(SpanStyle(color = defCol), start, i)
                     }
                 }
                 else -> i++
@@ -117,10 +110,12 @@ object ArduinoSyntaxHighlighter {
     }
 }
 
-class ArduinoSyntaxVisualTransformation : VisualTransformation {
+class ArduinoSyntaxVisualTransformation(
+    private val darkTheme: Boolean = false
+) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         return TransformedText(
-            text = ArduinoSyntaxHighlighter.highlight(text.text),
+            text = ArduinoSyntaxHighlighter.highlight(text.text, darkTheme),
             offsetMapping = OffsetMapping.Identity
         )
     }

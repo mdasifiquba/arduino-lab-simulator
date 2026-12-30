@@ -109,6 +109,9 @@ class UserProgressStore(context: Context) {
     fun isDarkCanvas(): Boolean = prefs.getBoolean("dark_canvas", false)
     fun setDarkCanvas(dark: Boolean) = prefs.edit().putBoolean("dark_canvas", dark).apply()
 
+    fun isDarkUi(): Boolean = prefs.getBoolean("dark_ui_theme", false)
+    fun setDarkUi(dark: Boolean) = prefs.edit().putBoolean("dark_ui_theme", dark).apply()
+
     fun isSoundEnabled(): Boolean = prefs.getBoolean("buzzer_sound", true)
     fun setSoundEnabled(enabled: Boolean) = prefs.edit().putBoolean("buzzer_sound", enabled).apply()
 

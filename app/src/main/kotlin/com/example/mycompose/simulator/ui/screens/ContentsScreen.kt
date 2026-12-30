@@ -61,17 +61,8 @@ import com.example.mycompose.simulator.ui.components.Lab3DBackground
 import com.example.mycompose.simulator.ui.components.Pedestal3D
 import com.example.mycompose.simulator.ui.components.TopHeader3D
 import com.example.mycompose.simulator.ui.theme.ArduinoTeal
-import com.example.mycompose.simulator.ui.theme.ArduinoTealLight
-import com.example.mycompose.simulator.ui.theme.CardBorder
-import com.example.mycompose.simulator.ui.theme.CodeBg
-import com.example.mycompose.simulator.ui.theme.LabCardSocket
-import com.example.mycompose.simulator.ui.theme.LabCardTop
-import com.example.mycompose.simulator.ui.theme.LabDockBg
-import com.example.mycompose.simulator.ui.theme.NeonCyan
-import com.example.mycompose.simulator.ui.theme.NeonPurple
-import com.example.mycompose.simulator.ui.theme.NeonTeal
-import com.example.mycompose.simulator.ui.theme.TextPrimary
-import com.example.mycompose.simulator.ui.theme.TextSecondary
+import com.example.mycompose.simulator.ui.theme.LocalLabPalette
+import com.example.mycompose.simulator.ui.theme.NeonAmber
 import kotlin.math.roundToInt
 
 enum class ContentsTab(val label: String) {
@@ -89,15 +80,18 @@ fun ContentsScreen(
     ownedParts: Set<String>,
     simSpeed: Float,
     darkCanvas: Boolean,
+    darkUi: Boolean,
     soundEnabled: Boolean,
     onToggleOwnedPart: (String) -> Unit,
     onUpdateSimSpeed: (Float) -> Unit,
     onUpdateDarkCanvas: (Boolean) -> Unit,
+    onUpdateDarkUi: (Boolean) -> Unit,
     onUpdateSoundEnabled: (Boolean) -> Unit,
     onResetProgress: () -> Unit,
     onOpenItem: (ContentItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val p = LocalLabPalette.current
     var selectedTab by remember { mutableStateOf(ContentsTab.LESSONS) }
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -107,33 +101,51 @@ fun ContentsScreen(
 
     Lab3DBackground(modifier = modifier) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // 3D Glowing Header Bar
+            // 3D Header Bar with instant Light / Dark Theme toggle
             TopHeader3D(
                 title = "Arduino Lab 3D",
                 subtitle = "Circuits • ESP32 • Robotics Proving Ground",
-                accentColor = NeonTeal,
+                accentColor = p.accentTeal,
                 trailing = {
+                    Surface(
+                        onClick = { onUpdateDarkUi(!darkUi) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = p.cardSocket,
+                        border = BorderStroke(1.dp, p.accentCyan.copy(alpha = 0.55f))
+                    ) {
+                        Text(
+                            text = if (darkUi) "Light" else "Dark",
+                            color = p.accentCyan,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp)
+                        )
+                    }
                     Surface(
                         onClick = {
                             searchOpen = !searchOpen
                             if (!searchOpen) searchQuery = ""
                         },
                         shape = RoundedCornerShape(10.dp),
-                        color = if (searchOpen) ArduinoTeal else LabCardTop,
-                        border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.45f))
+                        color = if (searchOpen) ArduinoTeal else p.cardSocket,
+                        border = BorderStroke(1.dp, p.accentCyan.copy(alpha = 0.45f))
                     ) {
                         Box(modifier = Modifier.padding(8.dp)) {
-                            AppIcon(AppIconType.SEARCH, tint = Color.White, size = 19.dp)
+                            AppIcon(
+                                AppIconType.SEARCH,
+                                tint = if (searchOpen) Color.White else p.accentTeal,
+                                size = 18.dp
+                            )
                         }
                     }
                     Surface(
                         onClick = { showSettings = true },
                         shape = RoundedCornerShape(10.dp),
-                        color = LabCardTop,
-                        border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.45f))
+                        color = p.cardSocket,
+                        border = BorderStroke(1.dp, p.accentCyan.copy(alpha = 0.45f))
                     ) {
                         Box(modifier = Modifier.padding(8.dp)) {
-                            AppIcon(AppIconType.SETTINGS, tint = NeonTeal, size = 19.dp)
+                            AppIcon(AppIconType.SETTINGS, tint = p.accentTeal, size = 18.dp)
                         }
                     }
                 }
@@ -143,15 +155,15 @@ fun ContentsScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search lessons, sensors, ESP32...", color = TextSecondary) },
+                    placeholder = { Text("Search lessons, sensors, ESP32...", color = p.textSecondary) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedBorderColor = NeonCyan,
-                        unfocusedBorderColor = CardBorder,
-                        focusedContainerColor = LabCardSocket,
-                        unfocusedContainerColor = LabCardSocket
+                        focusedTextColor = p.textPrimary,
+                        unfocusedTextColor = p.textPrimary,
+                        focusedBorderColor = p.accentCyan,
+                        unfocusedBorderColor = p.border,
+                        focusedContainerColor = p.cardTop,
+                        unfocusedContainerColor = p.cardTop
                     ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -160,11 +172,11 @@ fun ContentsScreen(
                 )
             }
 
-            // 3D Floating Pill Category Tabs
+            // 3D Pill Category Tabs
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(LabDockBg.copy(alpha = 0.72f))
+                    .background(p.dockBg.copy(alpha = 0.80f))
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -172,27 +184,27 @@ fun ContentsScreen(
                 ContentsTab.entries.forEach { tab ->
                     val selected = selectedTab == tab
                     val tabColor = when (tab) {
-                        ContentsTab.LESSONS -> NeonTeal
-                        ContentsTab.FAVORITES -> Color(0xFFF43F5E)
-                        ContentsTab.PROJECTS -> NeonCyan
-                        ContentsTab.ESP32 -> NeonPurple
-                        ContentsTab.KNOWLEDGE -> Color(0xFFF59E0B)
+                        ContentsTab.LESSONS -> p.accentTeal
+                        ContentsTab.FAVORITES -> Color(0xFFE11D48)
+                        ContentsTab.PROJECTS -> p.accentCyan
+                        ContentsTab.ESP32 -> p.accentPurple
+                        ContentsTab.KNOWLEDGE -> NeonAmber
                     }
                     Surface(
                         onClick = { selectedTab = tab },
                         shape = RoundedCornerShape(12.dp),
-                        color = if (selected) tabColor.copy(alpha = 0.22f) else LabCardTop.copy(alpha = 0.75f),
+                        color = if (selected) tabColor else p.cardTop,
                         border = BorderStroke(
                             width = if (selected) 1.4.dp else 1.dp,
-                            color = if (selected) tabColor else CardBorder
+                            color = if (selected) tabColor else p.border
                         ),
-                        shadowElevation = if (selected) 6.dp else 1.dp
+                        shadowElevation = if (selected) 5.dp else 2.dp
                     ) {
                         Text(
                             text = tab.label,
                             fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                            color = if (selected) Color.White else TextSecondary,
+                            color = if (selected) Color.White else p.textSecondary,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                         )
                     }
@@ -216,7 +228,7 @@ fun ContentsScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         item {
-                            Card3D(accentColor = NeonTeal, modifier = Modifier.fillMaxWidth()) {
+                            Card3D(accentColor = p.accentTeal, modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(14.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -227,16 +239,16 @@ fun ContentsScreen(
                                             text = "Course Progress: $doneCount / $totalCount lessons",
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = TextPrimary
+                                            color = p.textPrimary
                                         )
                                         Surface(
                                             shape = RoundedCornerShape(10.dp),
-                                            color = NeonTeal.copy(alpha = 0.18f),
-                                            border = BorderStroke(1.dp, NeonTeal.copy(alpha = 0.55f))
+                                            color = p.accentTeal.copy(alpha = 0.16f),
+                                            border = BorderStroke(1.dp, p.accentTeal.copy(alpha = 0.55f))
                                         ) {
                                             Text(
                                                 text = "$pct%",
-                                                color = NeonTeal,
+                                                color = p.accentTeal,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -246,8 +258,8 @@ fun ContentsScreen(
                                     Spacer(modifier = Modifier.height(10.dp))
                                     LinearProgressIndicator(
                                         progress = { if (totalCount == 0) 0f else doneCount.toFloat() / totalCount },
-                                        color = NeonTeal,
-                                        trackColor = LabCardSocket,
+                                        color = p.accentTeal,
+                                        trackColor = p.cardSocket,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(8.dp)
@@ -277,10 +289,10 @@ fun ContentsScreen(
                             modifier = Modifier.fillMaxSize().padding(32.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Card3D(accentColor = Color(0xFFF43F5E)) {
+                            Card3D(accentColor = Color(0xFFE11D48)) {
                                 Text(
                                     text = "No favorites yet. Tap the heart icon on any lesson, project, or ESP32 page to pin it here.",
-                                    color = TextSecondary,
+                                    color = p.textSecondary,
                                     fontSize = 14.sp,
                                     modifier = Modifier.padding(18.dp)
                                 )
@@ -343,12 +355,12 @@ fun ContentsScreen(
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = ArduinoTeal,
                                         selectedLabelColor = Color.White,
-                                        containerColor = LabCardTop,
-                                        labelColor = TextSecondary
+                                        containerColor = p.cardTop,
+                                        labelColor = p.textSecondary
                                     )
                                 )
                                 TextButton(onClick = { showPartsPicker = true }) {
-                                    Text("Select Parts", color = NeonCyan, fontWeight = FontWeight.SemiBold)
+                                    Text("Select Parts", color = p.accentCyan, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -385,11 +397,19 @@ fun ContentsScreen(
     if (showSettings) {
         AlertDialog(
             onDismissRequest = { showSettings = false },
-            containerColor = LabCardTop,
-            title = { Text("Simulator Settings", fontWeight = FontWeight.Bold, color = TextPrimary) },
+            containerColor = p.cardTop,
+            title = { Text("Simulator Settings", fontWeight = FontWeight.Bold, color = p.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Simulation Speed: ${(simSpeed * 100).roundToInt()}%", fontSize = 14.sp, color = TextPrimary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Dark 3D UI Mode", fontSize = 14.sp, color = p.textPrimary, fontWeight = FontWeight.SemiBold)
+                        Switch(checked = darkUi, onCheckedChange = onUpdateDarkUi)
+                    }
+                    Text("Simulation Speed: ${(simSpeed * 100).roundToInt()}%", fontSize = 14.sp, color = p.textPrimary)
                     Slider(
                         value = simSpeed,
                         onValueChange = onUpdateSimSpeed,
@@ -401,7 +421,7 @@ fun ContentsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Dark Simulation Canvas", fontSize = 14.sp, color = TextPrimary)
+                        Text("Dark Circuit Board Canvas", fontSize = 14.sp, color = p.textPrimary)
                         Switch(checked = darkCanvas, onCheckedChange = onUpdateDarkCanvas)
                     }
                     Row(
@@ -409,21 +429,21 @@ fun ContentsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Buzzer & Engine Audio", fontSize = 14.sp, color = TextPrimary)
+                        Text("Buzzer & Engine Audio", fontSize = 14.sp, color = p.textPrimary)
                         Switch(checked = soundEnabled, onCheckedChange = onUpdateSoundEnabled)
                     }
-                    HorizontalDivider(color = CardBorder)
+                    HorizontalDivider(color = p.border)
                     TextButton(onClick = {
                         onResetProgress()
                         showSettings = false
                     }) {
-                        Text("Reset Lesson Progress & Favorites", color = Color(0xFFF87171))
+                        Text("Reset Lesson Progress & Favorites", color = Color(0xFFDC2626))
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { showSettings = false }) {
-                    Text("Done", color = NeonTeal, fontWeight = FontWeight.Bold)
+                    Text("Done", color = p.accentTeal, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -437,8 +457,8 @@ fun ContentsScreen(
         )
         AlertDialog(
             onDismissRequest = { showPartsPicker = false },
-            containerColor = LabCardTop,
-            title = { Text("Parts I Have", fontWeight = FontWeight.Bold, color = TextPrimary) },
+            containerColor = p.cardTop,
+            title = { Text("Parts I Have", fontWeight = FontWeight.Bold, color = p.textPrimary) },
             text = {
                 LazyColumn(modifier = Modifier.height(300.dp)) {
                     items(commonParts) { part ->
@@ -453,7 +473,7 @@ fun ContentsScreen(
                                 checked = part in ownedParts,
                                 onCheckedChange = { onToggleOwnedPart(part) }
                             )
-                            Text(part, fontSize = 14.sp, color = TextPrimary)
+                            Text(part, fontSize = 14.sp, color = p.textPrimary)
                         }
                     }
                 }
@@ -463,7 +483,7 @@ fun ContentsScreen(
                     showPartsPicker = false
                     if (ownedParts.isNotEmpty()) filterByOwnedParts = true
                 }) {
-                    Text("Apply", color = NeonTeal, fontWeight = FontWeight.Bold)
+                    Text("Apply", color = p.accentTeal, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -477,10 +497,11 @@ private fun ContentItemCard(
     isFavorite: Boolean,
     onClick: () -> Unit
 ) {
+    val p = LocalLabPalette.current
     val accent = when (item.category) {
-        ContentCategory.LESSON -> NeonTeal
-        ContentCategory.PROJECT -> NeonCyan
-        ContentCategory.ESP32 -> NeonPurple
+        ContentCategory.LESSON -> p.accentTeal
+        ContentCategory.PROJECT -> p.accentCyan
+        ContentCategory.ESP32 -> p.accentPurple
     }
     Card3D(
         accentColor = accent,
@@ -500,7 +521,7 @@ private fun ContentItemCard(
             Column(modifier = Modifier.weight(1f)) {
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = accent.copy(alpha = 0.16f),
+                    color = accent.copy(alpha = 0.14f),
                     border = BorderStroke(0.8.dp, accent.copy(alpha = 0.45f))
                 ) {
                     Text(
@@ -516,7 +537,7 @@ private fun ContentItemCard(
                     text = item.title,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
+                    color = p.textPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -524,7 +545,7 @@ private fun ContentItemCard(
                 Text(
                     text = item.subtitle,
                     fontSize = 12.sp,
-                    color = TextSecondary,
+                    color = p.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -538,24 +559,24 @@ private fun ContentItemCard(
                             .clip(CircleShape)
                             .background(
                                 Brush.radialGradient(
-                                    colors = listOf(NeonTeal.copy(alpha = 0.35f), ArduinoTealLight)
+                                    colors = listOf(p.accentTeal.copy(alpha = 0.30f), p.chipFillActive)
                                 )
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        AppIcon(AppIconType.CHECK_CIRCLE, tint = NeonTeal, size = 20.dp)
+                        AppIcon(AppIconType.CHECK_CIRCLE, tint = p.accentTeal, size = 20.dp)
                     }
                 } else {
                     Box(
                         modifier = Modifier
                             .size(22.dp)
                             .clip(CircleShape)
-                            .background(LabCardSocket)
+                            .background(p.cardSocket)
                     )
                 }
                 if (isFavorite) {
                     Spacer(modifier = Modifier.height(5.dp))
-                    AppIcon(AppIconType.HEART_FILLED, tint = Color(0xFFF43F5E), size = 15.dp)
+                    AppIcon(AppIconType.HEART_FILLED, tint = Color(0xFFE11D48), size = 15.dp)
                 }
             }
         }
@@ -564,8 +585,9 @@ private fun ContentItemCard(
 
 @Composable
 private fun KnowledgeCard(topic: KnowledgeTopic) {
+    val p = LocalLabPalette.current
     Card3D(
-        accentColor = Color(0xFFF59E0B),
+        accentColor = NeonAmber,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -573,27 +595,27 @@ private fun KnowledgeCard(topic: KnowledgeTopic) {
                 text = topic.title,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = NeonCyan
+                color = p.accentCyan
             )
             Spacer(modifier = Modifier.height(4.dp))
-            Text(text = topic.summary, fontSize = 13.sp, color = TextPrimary)
+            Text(text = topic.summary, fontSize = 13.sp, color = p.textPrimary)
             Spacer(modifier = Modifier.height(8.dp))
             Surface(
-                color = CodeBg,
+                color = p.codeBg,
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, CardBorder),
+                border = BorderStroke(1.dp, p.border),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = topic.syntaxExample,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
-                    color = NeonTeal,
+                    color = p.accentTeal,
                     modifier = Modifier.padding(10.dp)
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            Text(text = topic.explanation, fontSize = 13.sp, color = TextSecondary)
+            Text(text = topic.explanation, fontSize = 13.sp, color = p.textSecondary)
         }
     }
 }

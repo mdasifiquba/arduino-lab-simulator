@@ -61,17 +61,8 @@ import com.example.mycompose.simulator.ui.components.PillButton3D
 import com.example.mycompose.simulator.ui.components.TopHeader3D
 import com.example.mycompose.simulator.ui.components.drawHardwareComponent
 import com.example.mycompose.simulator.ui.theme.ActionBlue
-import com.example.mycompose.simulator.ui.theme.ArduinoTealLight
-import com.example.mycompose.simulator.ui.theme.CardBorder
-import com.example.mycompose.simulator.ui.theme.CodeBg
-import com.example.mycompose.simulator.ui.theme.LabCardSocket
-import com.example.mycompose.simulator.ui.theme.LabCardTop
-import com.example.mycompose.simulator.ui.theme.NeonCyan
-import com.example.mycompose.simulator.ui.theme.NeonPurple
-import com.example.mycompose.simulator.ui.theme.NeonTeal
+import com.example.mycompose.simulator.ui.theme.LocalLabPalette
 import com.example.mycompose.simulator.ui.theme.SimPlayGreen
-import com.example.mycompose.simulator.ui.theme.TextPrimary
-import com.example.mycompose.simulator.ui.theme.TextSecondary
 
 @Composable
 fun DetailScreen(
@@ -84,6 +75,7 @@ fun DetailScreen(
     onRunSimulation: () -> Unit,
     onOpenInIde: () -> Unit
 ) {
+    val p = LocalLabPalette.current
     val scroll = rememberScrollState()
     val clipboard = LocalClipboardManager.current
     var copiedBanner by remember { mutableStateOf(false) }
@@ -91,9 +83,9 @@ fun DetailScreen(
     val checkedMaterials = remember(item.id) { mutableStateMapOf<Int, Boolean>() }
 
     val categoryAccent = when (item.category) {
-        ContentCategory.LESSON -> NeonTeal
-        ContentCategory.PROJECT -> NeonCyan
-        ContentCategory.ESP32 -> NeonPurple
+        ContentCategory.LESSON -> p.accentTeal
+        ContentCategory.PROJECT -> p.accentCyan
+        ContentCategory.ESP32 -> p.accentPurple
     }
 
     Lab3DBackground {
@@ -110,11 +102,11 @@ fun DetailScreen(
                     Surface(
                         onClick = onBack,
                         shape = RoundedCornerShape(10.dp),
-                        color = LabCardTop,
-                        border = BorderStroke(1.dp, CardBorder)
+                        color = p.cardSocket,
+                        border = BorderStroke(1.dp, p.border)
                     ) {
                         Box(modifier = Modifier.padding(8.dp)) {
-                            AppIcon(AppIconType.BACK, tint = TextPrimary, size = 18.dp)
+                            AppIcon(AppIconType.BACK, tint = p.textPrimary, size = 18.dp)
                         }
                     }
                 },
@@ -122,13 +114,13 @@ fun DetailScreen(
                     Surface(
                         onClick = onToggleFavorite,
                         shape = RoundedCornerShape(10.dp),
-                        color = if (isFavorite) Color(0xFF3B1220) else LabCardTop,
-                        border = BorderStroke(1.dp, if (isFavorite) Color(0xFFF43F5E) else CardBorder)
+                        color = if (isFavorite) Color(0xFFFFE4E6) else p.cardSocket,
+                        border = BorderStroke(1.dp, if (isFavorite) Color(0xFFE11D48) else p.border)
                     ) {
                         Box(modifier = Modifier.padding(8.dp)) {
                             AppIcon(
                                 type = if (isFavorite) AppIconType.HEART_FILLED else AppIconType.HEART_OUTLINE,
-                                tint = if (isFavorite) Color(0xFFF43F5E) else TextSecondary,
+                                tint = if (isFavorite) Color(0xFFE11D48) else p.textSecondary,
                                 size = 18.dp
                             )
                         }
@@ -147,15 +139,14 @@ fun DetailScreen(
                     text = item.title,
                     fontSize = 21.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = TextPrimary
+                    color = p.textPrimary
                 )
 
-                // Completed Pill
                 Surface(
                     onClick = onToggleCompleted,
                     shape = RoundedCornerShape(24.dp),
-                    color = if (isCompleted) ArduinoTealLight else LabCardTop,
-                    border = BorderStroke(1.dp, if (isCompleted) NeonTeal else CardBorder)
+                    color = if (isCompleted) p.chipFillActive else p.cardTop,
+                    border = BorderStroke(1.dp, if (isCompleted) p.accentTeal else p.border)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -163,38 +154,36 @@ fun DetailScreen(
                     ) {
                         AppIcon(
                             AppIconType.CHECK_CIRCLE,
-                            tint = if (isCompleted) NeonTeal else TextSecondary,
+                            tint = if (isCompleted) p.accentTeal else p.textSecondary,
                             size = 18.dp
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = if (isCompleted) "Completed" else "Mark as completed",
-                            color = if (isCompleted) NeonTeal else TextPrimary,
+                            color = if (isCompleted) p.accentTeal else p.textPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
                         )
                     }
                 }
 
-                // Overview 3D Card
                 Card3D(accentColor = categoryAccent, modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = item.overview,
                         fontSize = 14.sp,
-                        color = TextPrimary,
+                        color = p.textPrimary,
                         lineHeight = 20.sp,
                         modifier = Modifier.padding(14.dp)
                     )
                 }
 
-                // Materials checklist 3D Card
-                Card3D(accentColor = NeonCyan, modifier = Modifier.fillMaxWidth()) {
+                Card3D(accentColor = p.accentCyan, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
                             text = if (item.category == ContentCategory.LESSON) "Necessary Materials" else "Bill of Materials",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            color = NeonCyan
+                            color = p.accentCyan
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         item.materials.forEachIndexed { idx, mat ->
@@ -210,14 +199,13 @@ fun DetailScreen(
                                     checked = checked,
                                     onCheckedChange = { checkedMaterials[idx] = it }
                                 )
-                                Text(text = mat, fontSize = 14.sp, color = TextPrimary)
+                                Text(text = mat, fontSize = 14.sp, color = p.textPrimary)
                             }
                         }
                     }
                 }
 
-                // Circuit Preview 3D Card
-                Card3D(accentColor = NeonTeal, modifier = Modifier.fillMaxWidth()) {
+                Card3D(accentColor = p.accentTeal, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         DiagramPreviewCanvas(
                             diagram = item.diagram,
@@ -231,13 +219,12 @@ fun DetailScreen(
                         Text(
                             text = item.wiringNotes,
                             fontSize = 13.sp,
-                            color = NeonTeal,
+                            color = p.accentTeal,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
 
-                // Interactive Build Guide 3D Button
                 PillButton3D(
                     text = "INTERACTIVE BUILD GUIDE",
                     accentColor = Color(0xFF0284C7),
@@ -246,7 +233,6 @@ fun DetailScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Run Simulation Primary 3D CTA Button
                 PillButton3D(
                     text = "RUN SIMULATION",
                     accentColor = SimPlayGreen,
@@ -255,27 +241,25 @@ fun DetailScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Working Principle 3D Card
-                Card3D(accentColor = NeonPurple, modifier = Modifier.fillMaxWidth()) {
+                Card3D(accentColor = p.accentPurple, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
                             text = "Detailed Explanation & Working Principle",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = NeonPurple
+                            color = p.accentPurple
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = item.workingPrinciple,
                             fontSize = 14.sp,
-                            color = TextSecondary,
+                            color = p.textSecondary,
                             lineHeight = 20.sp
                         )
                     }
                 }
 
-                // Dark IDE Code Card
-                Card3D(accentColor = NeonCyan, modifier = Modifier.fillMaxWidth()) {
+                Card3D(accentColor = p.accentCyan, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -285,25 +269,25 @@ fun DetailScreen(
                                 text = "sketch.ino",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
-                                color = NeonCyan,
+                                color = p.accentCyan,
                                 modifier = Modifier.weight(1f)
                             )
                             if (copiedBanner) {
-                                Text("Copied!", color = NeonTeal, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("Copied!", color = p.accentTeal, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.width(8.dp))
                             }
                             IconButton(onClick = {
                                 clipboard.setText(AnnotatedString(item.sketchCode))
                                 copiedBanner = true
                             }) {
-                                AppIcon(AppIconType.COPY, tint = NeonTeal, size = 18.dp)
+                                AppIcon(AppIconType.COPY, tint = p.accentTeal, size = 18.dp)
                             }
                         }
 
                         Surface(
-                            color = CodeBg,
+                            color = p.codeBg,
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, CardBorder),
+                            border = BorderStroke(1.dp, p.border),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             val lines = item.sketchCode.lines()
@@ -314,11 +298,11 @@ fun DetailScreen(
                                             text = "${idx + 1}".padStart(2, ' '),
                                             fontFamily = FontFamily.Monospace,
                                             fontSize = 12.sp,
-                                            color = TextSecondary,
+                                            color = p.textSecondary,
                                             modifier = Modifier.width(26.dp)
                                         )
                                         Text(
-                                            text = ArduinoSyntaxHighlighter.highlight(line),
+                                            text = ArduinoSyntaxHighlighter.highlight(line, darkTheme = p.isDark),
                                             fontFamily = FontFamily.Monospace,
                                             fontSize = 12.sp
                                         )
@@ -346,13 +330,13 @@ fun DetailScreen(
         val step = item.buildSteps[stepIdx.coerceIn(0, item.buildSteps.lastIndex)]
         AlertDialog(
             onDismissRequest = { showBuildGuide = false },
-            containerColor = LabCardTop,
+            containerColor = p.cardTop,
             title = {
                 Text(
                     "Step ${step.stepNumber} of ${item.buildSteps.size}: ${step.title}",
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
-                    color = TextPrimary
+                    color = p.textPrimary
                 )
             },
             text = {
@@ -365,28 +349,28 @@ fun DetailScreen(
                             .height(170.dp)
                             .clip(RoundedCornerShape(8.dp))
                     )
-                    Text(text = step.instruction, fontSize = 14.sp, color = TextPrimary)
+                    Text(text = step.instruction, fontSize = 14.sp, color = p.textPrimary)
                 }
             },
             confirmButton = {
                 if (stepIdx < item.buildSteps.lastIndex) {
                     TextButton(onClick = { stepIdx++ }) {
-                        Text("Next Step", color = NeonCyan, fontWeight = FontWeight.Bold)
+                        Text("Next Step", color = p.accentCyan, fontWeight = FontWeight.Bold)
                     }
                 } else {
                     TextButton(onClick = {
                         showBuildGuide = false
                         onRunSimulation()
                     }) {
-                        Text("Run Simulation", color = NeonTeal, fontWeight = FontWeight.Bold)
+                        Text("Run Simulation", color = p.accentTeal, fontWeight = FontWeight.Bold)
                     }
                 }
             },
             dismissButton = {
                 if (stepIdx > 0) {
-                    TextButton(onClick = { stepIdx-- }) { Text("Previous", color = TextSecondary) }
+                    TextButton(onClick = { stepIdx-- }) { Text("Previous", color = p.textSecondary) }
                 } else {
-                    TextButton(onClick = { showBuildGuide = false }) { Text("Close", color = TextSecondary) }
+                    TextButton(onClick = { showBuildGuide = false }) { Text("Close", color = p.textSecondary) }
                 }
             }
         )
@@ -399,13 +383,15 @@ fun DiagramPreviewCanvas(
     highlightedWireIds: Set<String>,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier.background(LabCardSocket)) {
+    val p = LocalLabPalette.current
+    Canvas(modifier = modifier.background(p.cardSocket)) {
         val step = 20f
+        val dotCol = if (p.isDark) Color(0xFF1E3252) else Color(0xFFB5C7DE)
         var gx = 0f
         while (gx < size.width) {
             var gy = 0f
             while (gy < size.height) {
-                drawCircle(Color(0xFF1E3252), 1.3f, Offset(gx, gy))
+                drawCircle(dotCol, 1.3f, Offset(gx, gy))
                 gy += step
             }
             gx += step

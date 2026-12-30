@@ -54,18 +54,8 @@ import com.example.mycompose.simulator.ui.components.Pedestal3D
 import com.example.mycompose.simulator.ui.components.PillButton3D
 import com.example.mycompose.simulator.ui.components.TopHeader3D
 import com.example.mycompose.simulator.ui.theme.ActionBlue
-import com.example.mycompose.simulator.ui.theme.ArduinoTeal
-import com.example.mycompose.simulator.ui.theme.ArduinoTealLight
-import com.example.mycompose.simulator.ui.theme.CardBorder
-import com.example.mycompose.simulator.ui.theme.LabCardSocket
-import com.example.mycompose.simulator.ui.theme.LabCardTop
-import com.example.mycompose.simulator.ui.theme.LabDockBg
-import com.example.mycompose.simulator.ui.theme.NeonCyan
-import com.example.mycompose.simulator.ui.theme.NeonPurple
-import com.example.mycompose.simulator.ui.theme.NeonTeal
+import com.example.mycompose.simulator.ui.theme.LocalLabPalette
 import com.example.mycompose.simulator.ui.theme.SimPlayGreen
-import com.example.mycompose.simulator.ui.theme.TextPrimary
-import com.example.mycompose.simulator.ui.theme.TextSecondary
 
 @Composable
 fun IdeScratchpadScreen(
@@ -80,6 +70,7 @@ fun IdeScratchpadScreen(
     onLaunchSimulator: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val p = LocalLabPalette.current
     var showSaveDialog by remember { mutableStateOf(false) }
     var showLoadDialog by remember { mutableStateOf(false) }
     var projectName by remember { mutableStateOf("") }
@@ -89,7 +80,7 @@ fun IdeScratchpadScreen(
             TopHeader3D(
                 title = "Studio IDE",
                 subtitle = "C++ / Arduino & MicroPython Compiler",
-                accentColor = NeonCyan,
+                accentColor = p.accentCyan,
                 trailing = {
                     PillButton3D(
                         text = "Simulate",
@@ -101,11 +92,10 @@ fun IdeScratchpadScreen(
                 }
             )
 
-            // 3D Board Template Strip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(LabDockBg)
+                    .background(p.dockBg)
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -122,14 +112,14 @@ fun IdeScratchpadScreen(
                     Surface(
                         onClick = { onSelectBoardTemplate(boardType) },
                         shape = RoundedCornerShape(10.dp),
-                        color = LabCardTop,
-                        border = BorderStroke(1.dp, NeonTeal.copy(alpha = 0.45f))
+                        color = p.cardTop,
+                        border = BorderStroke(1.dp, p.accentTeal.copy(alpha = 0.45f))
                     ) {
                         Text(
                             text = "New $label",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = NeonTeal,
+                            color = p.accentTeal,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
@@ -137,14 +127,14 @@ fun IdeScratchpadScreen(
                 Surface(
                     onClick = { showSaveDialog = true },
                     shape = RoundedCornerShape(10.dp),
-                    color = ActionBlue.copy(alpha = 0.25f),
-                    border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.65f))
+                    color = ActionBlue.copy(alpha = if (p.isDark) 0.25f else 0.12f),
+                    border = BorderStroke(1.dp, p.accentCyan.copy(alpha = 0.65f))
                 ) {
                     Text(
                         text = "Save Project",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = p.accentCyan,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
@@ -170,28 +160,28 @@ fun IdeScratchpadScreen(
                         )
                     },
                     shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF064E3B),
-                    border = BorderStroke(1.dp, NeonTeal.copy(alpha = 0.65f))
+                    color = p.chipFillActive,
+                    border = BorderStroke(1.dp, p.accentTeal.copy(alpha = 0.65f))
                 ) {
                     Text(
                         text = "New MicroPython",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = NeonTeal,
+                        color = p.accentTeal,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
                 Surface(
                     onClick = { showLoadDialog = true },
                     shape = RoundedCornerShape(10.dp),
-                    color = NeonPurple.copy(alpha = 0.22f),
-                    border = BorderStroke(1.dp, NeonPurple.copy(alpha = 0.65f))
+                    color = p.accentPurple.copy(alpha = if (p.isDark) 0.22f else 0.12f),
+                    border = BorderStroke(1.dp, p.accentPurple.copy(alpha = 0.65f))
                 ) {
                     Text(
                         text = "Saved (${savedProjects.size})",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFE9D5FF),
+                        color = p.accentPurple,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
@@ -210,19 +200,19 @@ fun IdeScratchpadScreen(
     if (showSaveDialog) {
         AlertDialog(
             onDismissRequest = { showSaveDialog = false },
-            containerColor = LabCardTop,
-            title = { Text("Save Custom Project", fontWeight = FontWeight.Bold, color = TextPrimary) },
+            containerColor = p.cardTop,
+            title = { Text("Save Custom Project", fontWeight = FontWeight.Bold, color = p.textPrimary) },
             text = {
                 OutlinedTextField(
                     value = projectName,
                     onValueChange = { projectName = it },
-                    placeholder = { Text("Project name (e.g. Air Leak Alarm)", color = TextSecondary) },
+                    placeholder = { Text("Project name (e.g. Air Leak Alarm)", color = p.textSecondary) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedBorderColor = NeonCyan,
-                        unfocusedBorderColor = CardBorder
+                        focusedTextColor = p.textPrimary,
+                        unfocusedTextColor = p.textPrimary,
+                        focusedBorderColor = p.accentCyan,
+                        unfocusedBorderColor = p.border
                     )
                 )
             },
@@ -231,10 +221,10 @@ fun IdeScratchpadScreen(
                     onSaveProject(projectName)
                     projectName = ""
                     showSaveDialog = false
-                }) { Text("Save", color = NeonTeal, fontWeight = FontWeight.Bold) }
+                }) { Text("Save", color = p.accentTeal, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { showSaveDialog = false }) { Text("Cancel", color = TextSecondary) }
+                TextButton(onClick = { showSaveDialog = false }) { Text("Cancel", color = p.textSecondary) }
             }
         )
     }
@@ -242,11 +232,11 @@ fun IdeScratchpadScreen(
     if (showLoadDialog) {
         AlertDialog(
             onDismissRequest = { showLoadDialog = false },
-            containerColor = LabCardTop,
-            title = { Text("Saved Projects", fontWeight = FontWeight.Bold, color = TextPrimary) },
+            containerColor = p.cardTop,
+            title = { Text("Saved Projects", fontWeight = FontWeight.Bold, color = p.textPrimary) },
             text = {
                 if (savedProjects.isEmpty()) {
-                    Text("No saved projects yet. Tap 'Save Project' to save your sketch & circuit.", color = TextSecondary)
+                    Text("No saved projects yet. Tap 'Save Project' to save your sketch & circuit.", color = p.textSecondary)
                 } else {
                     LazyColumn(modifier = Modifier.height(260.dp)) {
                         items(savedProjects, key = { it.id }) { proj ->
@@ -260,9 +250,9 @@ fun IdeScratchpadScreen(
                                     .padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(proj.name, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium, color = TextPrimary)
+                                Text(proj.name, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium, color = p.textPrimary)
                                 TextButton(onClick = { onDeleteProject(proj.id) }) {
-                                    Text("Delete", color = Color(0xFFF87171), fontSize = 12.sp)
+                                    Text("Delete", color = Color(0xFFDC2626), fontSize = 12.sp)
                                 }
                             }
                         }
@@ -270,7 +260,7 @@ fun IdeScratchpadScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showLoadDialog = false }) { Text("Close", color = NeonTeal) }
+                TextButton(onClick = { showLoadDialog = false }) { Text("Close", color = p.accentTeal) }
             }
         )
     }
@@ -281,12 +271,13 @@ fun ComponentsCatalogScreen(
     onAddToSandbox: (ComponentType) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val p = LocalLabPalette.current
     Lab3DBackground(modifier = modifier) {
         Column(modifier = Modifier.fillMaxSize()) {
             TopHeader3D(
                 title = "Component Vault (${ComponentType.entries.size})",
                 subtitle = "Boards • Sensors • Actuators • 3D Vehicles",
-                accentColor = NeonTeal
+                accentColor = p.accentTeal
             )
 
             LazyColumn(
@@ -297,14 +288,14 @@ fun ComponentsCatalogScreen(
                 items(ComponentType.entries, key = { it.name }) { type ->
                     val dummy = CircuitComponent("ref", type, 0f, 0f)
                     Card3D(
-                        accentColor = NeonCyan,
+                        accentColor = p.accentCyan,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Pedestal3D(size = 64.dp, accentColor = NeonCyan) {
+                            Pedestal3D(size = 64.dp, accentColor = p.accentCyan) {
                                 ComponentThumbnail(type = type, size = 52.dp)
                             }
                             Spacer(modifier = Modifier.width(12.dp))
@@ -313,24 +304,24 @@ fun ComponentsCatalogScreen(
                                     text = type.displayName,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
+                                    color = p.textPrimary
                                 )
                                 Text(
                                     text = type.description,
                                     fontSize = 12.sp,
-                                    color = TextSecondary
+                                    color = p.textSecondary
                                 )
                                 Spacer(modifier = Modifier.height(5.dp))
                                 Surface(
-                                    color = LabCardSocket,
+                                    color = p.cardSocket,
                                     shape = RoundedCornerShape(6.dp),
-                                    border = BorderStroke(0.8.dp, CardBorder)
+                                    border = BorderStroke(0.8.dp, p.border)
                                 ) {
                                     Text(
                                         text = "Pins: ${dummy.getPins().joinToString(", ") { it.label }.take(44)}",
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 10.sp,
-                                        color = NeonTeal,
+                                        color = p.accentTeal,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                     )
                                 }
@@ -339,14 +330,14 @@ fun ComponentsCatalogScreen(
                             Surface(
                                 onClick = { onAddToSandbox(type) },
                                 shape = RoundedCornerShape(10.dp),
-                                color = ArduinoTeal.copy(alpha = 0.25f),
-                                border = BorderStroke(1.dp, NeonTeal)
+                                color = p.chipFillActive,
+                                border = BorderStroke(1.dp, p.accentTeal)
                             ) {
                                 Text(
                                     text = "Try",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = p.accentTeal,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 )
                             }
@@ -367,6 +358,7 @@ fun SavedProjectsScreen(
     onDeleteProject: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val p = LocalLabPalette.current
     var showCreateDialog by remember { mutableStateOf(false) }
     var newProjName by remember { mutableStateOf("") }
     var selectedKitId by remember { mutableStateOf("esp32_smart_car") }
@@ -390,7 +382,7 @@ fun SavedProjectsScreen(
             TopHeader3D(
                 title = "Project Profile (${savedProjects.size})",
                 subtitle = "2D Circuit → Play → 3D Test Arena",
-                accentColor = NeonPurple,
+                accentColor = p.accentPurple,
                 trailing = {
                     PillButton3D(
                         text = "New Project",
@@ -409,10 +401,10 @@ fun SavedProjectsScreen(
                         .padding(24.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Card3D(accentColor = NeonCyan) {
+                    Card3D(accentColor = p.accentCyan) {
                         Text(
                             text = "No saved projects yet.\nProjects built via AI / MCP or saved from IDE automatically appear here for one-tap access.",
-                            color = TextSecondary,
+                            color = p.textSecondary,
                             fontSize = 14.sp,
                             modifier = Modifier.padding(18.dp)
                         )
@@ -428,7 +420,7 @@ fun SavedProjectsScreen(
                         val decoded = remember(proj.diagramJson) { DiagramJsonCodec.decode(proj.diagramJson) }
                         val previewType = decoded.parts.firstOrNull()?.type ?: ComponentType.ARDUINO_UNO
                         val isAiBuilt = proj.id.startsWith("mcp_")
-                        val accent = if (isAiBuilt) NeonTeal else NeonCyan
+                        val accent = if (isAiBuilt) p.accentTeal else p.accentCyan
                         Card3D(
                             accentColor = accent,
                             onClick = { onSimulateProject(proj) },
@@ -446,7 +438,7 @@ fun SavedProjectsScreen(
                                                 text = proj.name,
                                                 fontSize = 15.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = TextPrimary,
+                                                color = p.textPrimary,
                                                 modifier = Modifier.weight(1f, fill = false)
                                             )
                                             if (isAiBuilt) {
@@ -455,10 +447,10 @@ fun SavedProjectsScreen(
                                                     text = "AI / MCP",
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = NeonTeal,
+                                                    color = p.accentTeal,
                                                     modifier = Modifier
                                                         .clip(RoundedCornerShape(6.dp))
-                                                        .background(ArduinoTealLight)
+                                                        .background(p.chipFillActive)
                                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                                 )
                                             }
@@ -467,12 +459,12 @@ fun SavedProjectsScreen(
                                         Text(
                                             text = "${decoded.parts.size} components • ${decoded.wires.size} wires",
                                             fontSize = 12.sp,
-                                            color = TextSecondary
+                                            color = p.textSecondary
                                         )
                                         Text(
                                             text = decoded.parts.joinToString(", ") { it.type.displayName }.take(64),
                                             fontSize = 11.sp,
-                                            color = NeonCyan
+                                            color = p.accentCyan
                                         )
                                     }
                                 }
@@ -492,19 +484,19 @@ fun SavedProjectsScreen(
                                     Surface(
                                         onClick = { onOpenInIde(proj) },
                                         shape = RoundedCornerShape(10.dp),
-                                        color = LabCardSocket,
-                                        border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.5f))
+                                        color = p.cardSocket,
+                                        border = BorderStroke(1.dp, p.accentCyan.copy(alpha = 0.5f))
                                     ) {
                                         Text(
                                             text = "IDE",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = NeonCyan,
+                                            color = p.accentCyan,
                                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                         )
                                     }
                                     TextButton(onClick = { onDeleteProject(proj.id) }) {
-                                        Text("Delete", fontSize = 12.sp, color = Color(0xFFF87171))
+                                        Text("Delete", fontSize = 12.sp, color = Color(0xFFDC2626))
                                     }
                                 }
                             }
@@ -518,32 +510,32 @@ fun SavedProjectsScreen(
     if (showCreateDialog) {
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
-            containerColor = LabCardTop,
-            title = { Text("Create New Project", fontWeight = FontWeight.Bold, color = TextPrimary) },
+            containerColor = p.cardTop,
+            title = { Text("Create New Project", fontWeight = FontWeight.Bold, color = p.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = newProjName,
                         onValueChange = { newProjName = it },
-                        placeholder = { Text("Project Name (e.g. My 3D Car)", color = TextSecondary) },
+                        placeholder = { Text("Project Name (e.g. My 3D Car)", color = p.textSecondary) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedBorderColor = NeonCyan,
-                            unfocusedBorderColor = CardBorder
+                            focusedTextColor = p.textPrimary,
+                            unfocusedTextColor = p.textPrimary,
+                            focusedBorderColor = p.accentCyan,
+                            unfocusedBorderColor = p.border
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text("Select Starter Chassis / Template:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                    Text("Select Starter Chassis / Template:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.textPrimary)
                     LazyColumn(modifier = Modifier.height(210.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(starterKits, key = { it.first }) { (kitId, label) ->
                             val selected = selectedKitId == kitId
                             Card(
                                 colors = CardDefaults.cardColors(
-                                    containerColor = if (selected) ArduinoTealLight else LabCardSocket
+                                    containerColor = if (selected) p.chipFillActive else p.cardSocket
                                 ),
-                                border = BorderStroke(1.dp, if (selected) NeonTeal else CardBorder),
+                                border = BorderStroke(1.dp, if (selected) p.accentTeal else p.border),
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -551,7 +543,7 @@ fun SavedProjectsScreen(
                             ) {
                                 Text(
                                     text = if (selected) "✓ $label" else label,
-                                    color = if (selected) NeonTeal else TextPrimary,
+                                    color = if (selected) p.accentTeal else p.textPrimary,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                     fontSize = 13.sp,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
@@ -568,11 +560,11 @@ fun SavedProjectsScreen(
                     newProjName = ""
                     showCreateDialog = false
                 }) {
-                    Text("Create & Open", color = NeonTeal, fontWeight = FontWeight.Bold)
+                    Text("Create & Open", color = p.accentTeal, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) { Text("Cancel", color = TextSecondary) }
+                TextButton(onClick = { showCreateDialog = false }) { Text("Cancel", color = p.textSecondary) }
             }
         )
     }

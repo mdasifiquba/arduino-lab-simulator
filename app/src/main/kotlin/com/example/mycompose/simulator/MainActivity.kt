@@ -54,14 +54,8 @@ import com.example.mycompose.simulator.ui.screens.SimulatorScreen
 import com.example.mycompose.simulator.ui.screens.SplashScreen
 import com.example.mycompose.simulator.ui.screens.defaultUnoScratch
 import com.example.mycompose.simulator.ui.screens.templateForBoard
-import com.example.mycompose.simulator.ui.theme.ArduinoTeal
-import com.example.mycompose.simulator.ui.theme.ArduinoTealLight
 import com.example.mycompose.simulator.ui.theme.ComposeEmptyActivityTheme
-import com.example.mycompose.simulator.ui.theme.LabBgTop
-import com.example.mycompose.simulator.ui.theme.LabDockBg
-import com.example.mycompose.simulator.ui.theme.NeonCyan
-import com.example.mycompose.simulator.ui.theme.NeonTeal
-import com.example.mycompose.simulator.ui.theme.TextSecondary
+import com.example.mycompose.simulator.ui.theme.LocalLabPalette
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,8 +64,16 @@ class MainActivity : ComponentActivity() {
         SimulatorBridgeServer.start()
         val store = UserProgressStore(applicationContext)
         setContent {
-            ComposeEmptyActivityTheme {
-                ArduinoLabApp(store = store)
+            var darkUi by remember { mutableStateOf(store.isDarkUi()) }
+            ComposeEmptyActivityTheme(darkTheme = darkUi) {
+                ArduinoLabApp(
+                    store = store,
+                    darkUi = darkUi,
+                    onUpdateDarkUi = {
+                        darkUi = it
+                        store.setDarkUi(it)
+                    }
+                )
             }
         }
     }
@@ -104,7 +106,12 @@ private sealed interface AppRoute {
 }
 
 @Composable
-private fun ArduinoLabApp(store: UserProgressStore) {
+private fun ArduinoLabApp(
+    store: UserProgressStore,
+    darkUi: Boolean,
+    onUpdateDarkUi: (Boolean) -> Unit
+) {
+    val p = LocalLabPalette.current
     var route by remember { mutableStateOf<AppRoute>(AppRoute.Splash) }
     var bottomTab by remember { mutableStateOf(BottomNavDest.CONTENTS) }
     var lastBackPressMs by remember { mutableStateOf(0L) }
@@ -241,7 +248,7 @@ private fun ArduinoLabApp(store: UserProgressStore) {
         is AppRoute.Home -> {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
-                containerColor = LabBgTop,
+                containerColor = p.bgTop,
                 bottomBar = {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Box(
@@ -252,14 +259,14 @@ private fun ArduinoLabApp(store: UserProgressStore) {
                                     Brush.horizontalGradient(
                                         colors = listOf(
                                             Color.Transparent,
-                                            NeonCyan.copy(alpha = 0.55f),
-                                            ArduinoTeal.copy(alpha = 0.55f),
+                                            p.accentCyan.copy(alpha = 0.55f),
+                                            p.accentTeal.copy(alpha = 0.55f),
                                             Color.Transparent
                                         )
                                     )
                                 )
                         )
-                        NavigationBar(containerColor = LabDockBg, tonalElevation = 8.dp) {
+                        NavigationBar(containerColor = p.dockBg, tonalElevation = 8.dp) {
                             BottomNavDest.entries.forEach { dest ->
                                 val selected = bottomTab == dest
                                 NavigationBarItem(
@@ -268,7 +275,7 @@ private fun ArduinoLabApp(store: UserProgressStore) {
                                     icon = {
                                         AppIcon(
                                             type = dest.icon,
-                                            tint = if (selected) NeonTeal else TextSecondary,
+                                            tint = if (selected) p.accentTeal else p.textSecondary,
                                             size = 21.dp
                                         )
                                     },
@@ -277,11 +284,11 @@ private fun ArduinoLabApp(store: UserProgressStore) {
                                             text = dest.label,
                                             fontSize = 11.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (selected) NeonTeal else TextSecondary
+                                            color = if (selected) p.accentTeal else p.textSecondary
                                         )
                                     },
                                     colors = NavigationBarItemDefaults.colors(
-                                        indicatorColor = ArduinoTealLight.copy(alpha = 0.85f)
+                                        indicatorColor = p.chipFillActive.copy(alpha = 0.90f)
                                     )
                                 )
                             }
@@ -298,6 +305,7 @@ private fun ArduinoLabApp(store: UserProgressStore) {
                                 ownedParts = ownedParts,
                                 simSpeed = simSpeed,
                                 darkCanvas = darkCanvas,
+                                darkUi = darkUi,
                                 soundEnabled = soundEnabled,
                                 onToggleOwnedPart = { ownedParts = store.toggleOwnedPart(it) },
                                 onUpdateSimSpeed = {
@@ -308,6 +316,7 @@ private fun ArduinoLabApp(store: UserProgressStore) {
                                     darkCanvas = it
                                     store.setDarkCanvas(it)
                                 },
+                                onUpdateDarkUi = onUpdateDarkUi,
                                 onUpdateSoundEnabled = {
                                     soundEnabled = it
                                     store.setSoundEnabled(it)

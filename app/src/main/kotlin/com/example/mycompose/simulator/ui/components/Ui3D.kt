@@ -30,38 +30,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.mycompose.simulator.ui.theme.ArduinoTeal
-import com.example.mycompose.simulator.ui.theme.CardBorder
-import com.example.mycompose.simulator.ui.theme.LabBgBottom
-import com.example.mycompose.simulator.ui.theme.LabBgMid
-import com.example.mycompose.simulator.ui.theme.LabBgTop
-import com.example.mycompose.simulator.ui.theme.LabCardBottom
-import com.example.mycompose.simulator.ui.theme.LabCardSocket
-import com.example.mycompose.simulator.ui.theme.LabCardTop
-import com.example.mycompose.simulator.ui.theme.LabHeaderBottom
-import com.example.mycompose.simulator.ui.theme.LabHeaderTop
-import com.example.mycompose.simulator.ui.theme.LabLipShadow
-import com.example.mycompose.simulator.ui.theme.NeonCyan
-import com.example.mycompose.simulator.ui.theme.TextPrimary
+import com.example.mycompose.simulator.ui.theme.LocalLabPalette
 
 /**
- * Full-screen deep cosmic hardware gradient backdrop with subtle top ambient light.
+ * Full-screen 3D hardware studio backdrop adapting seamlessly to Light Pearl-Ice and Dark Cosmic modes.
  */
 @Composable
 fun Lab3DBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val p = LocalLabPalette.current
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(LabBgTop, LabBgMid, LabBgBottom)
+                    colors = listOf(p.bgTop, p.bgMid, p.bgBottom)
                 )
             )
     ) {
-        // Subtle radial ambient light glow behind upper header
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -69,8 +57,8 @@ fun Lab3DBackground(
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            NeonCyan.copy(alpha = 0.14f),
-                            ArduinoTeal.copy(alpha = 0.05f),
+                            p.accentCyan.copy(alpha = if (p.isDark) 0.14f else 0.18f),
+                            p.accentTeal.copy(alpha = if (p.isDark) 0.05f else 0.08f),
                             Color.Transparent
                         )
                     )
@@ -81,25 +69,30 @@ fun Lab3DBackground(
 }
 
 /**
- * Raised 3D beveled card with bottom physical lip, top-lit metallic gradient, and specular edge.
+ * Raised 3D beveled card with bottom physical extrusion lip, top-lit gradient, and specular edge.
  */
 @Composable
 fun Card3D(
     modifier: Modifier = Modifier,
-    accentColor: Color = NeonCyan,
+    accentColor: Color = LocalLabPalette.current.accentCyan,
     cornerRadius: Dp = 16.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
+    val p = LocalLabPalette.current
     val shape = RoundedCornerShape(cornerRadius)
     val baseModifier = modifier
-        .shadow(elevation = 8.dp, shape = shape, ambientColor = LabLipShadow, spotColor = accentColor.copy(alpha = 0.35f))
+        .shadow(
+            elevation = if (p.isDark) 8.dp else 7.dp,
+            shape = shape,
+            ambientColor = p.lipShadow,
+            spotColor = accentColor.copy(alpha = if (p.isDark) 0.35f else 0.28f)
+        )
         .clip(shape)
-        .background(LabLipShadow)
+        .background(p.lipShadow)
         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
 
     Box(modifier = baseModifier) {
-        // Physical 3D bottom extrusion lip (3.dp visible thickness at bottom)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -107,13 +100,13 @@ fun Card3D(
                 .clip(shape)
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(LabCardTop, LabCardBottom)
+                        colors = listOf(p.cardTop, p.cardBottom)
                     )
                 )
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            accentColor.copy(alpha = 0.09f),
+                            accentColor.copy(alpha = if (p.isDark) 0.09f else 0.07f),
                             Color.Transparent,
                             Color.Transparent
                         )
@@ -127,9 +120,9 @@ fun Card3D(
                     width = 1.1.dp,
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            accentColor.copy(alpha = 0.55f),
-                            CardBorder.copy(alpha = 0.85f),
-                            LabLipShadow
+                            if (p.isDark) accentColor.copy(alpha = 0.55f) else Color.White,
+                            accentColor.copy(alpha = if (p.isDark) 0.35f else 0.38f),
+                            p.border
                         )
                     )
                 ),
@@ -142,22 +135,27 @@ fun Card3D(
 }
 
 /**
- * Recessed 3D hardware socket / display pedestal for component thumbnails.
+ * Recessed 3D hardware socket / showcase pod for component thumbnails.
  */
 @Composable
 fun Pedestal3D(
     size: Dp = 62.dp,
-    accentColor: Color = NeonCyan,
+    accentColor: Color = LocalLabPalette.current.accentCyan,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val p = LocalLabPalette.current
     val shape = RoundedCornerShape(12.dp)
     Surface(
         shape = shape,
-        color = LabCardSocket,
+        color = p.cardSocket,
         border = BorderStroke(
             1.dp,
             Brush.verticalGradient(
-                colors = listOf(Color(0xFF060A14), accentColor.copy(alpha = 0.42f))
+                colors = if (p.isDark) {
+                    listOf(Color(0xFF060A14), accentColor.copy(alpha = 0.42f))
+                } else {
+                    listOf(Color(0xFFB3C5DC), Color.White)
+                }
             )
         ),
         modifier = Modifier.size(size)
@@ -168,7 +166,10 @@ fun Pedestal3D(
                 .fillMaxSize()
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(accentColor.copy(alpha = 0.16f), Color.Transparent)
+                        colors = listOf(
+                            accentColor.copy(alpha = if (p.isDark) 0.16f else 0.18f),
+                            Color.Transparent
+                        )
                     )
                 )
         ) {
@@ -178,22 +179,24 @@ fun Pedestal3D(
 }
 
 /**
- * Glowing 3D Gradient Top Bar with neon accent separator.
+ * 3D Gradient Top Header Bar with neon accent separator.
  */
 @Composable
 fun TopHeader3D(
     title: String,
     subtitle: String? = null,
-    accentColor: Color = NeonCyan,
+    accentColor: Color = LocalLabPalette.current.accentCyan,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null
 ) {
+    val p = LocalLabPalette.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .shadow(elevation = if (p.isDark) 0.dp else 4.dp)
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(LabHeaderTop, LabHeaderBottom)
+                    colors = listOf(p.headerTop, p.headerBottom)
                 )
             )
     ) {
@@ -210,16 +213,16 @@ fun TopHeader3D(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = TextPrimary,
+                    color = p.textPrimary,
                     fontSize = 19.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        color = accentColor.copy(alpha = 0.88f),
+                        color = accentColor,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -240,7 +243,7 @@ fun TopHeader3D(
                         colors = listOf(
                             Color.Transparent,
                             accentColor.copy(alpha = 0.75f),
-                            ArduinoTeal.copy(alpha = 0.75f),
+                            p.accentTeal.copy(alpha = 0.75f),
                             Color.Transparent
                         )
                     )
