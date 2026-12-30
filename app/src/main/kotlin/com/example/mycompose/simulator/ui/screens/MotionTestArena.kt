@@ -12,13 +12,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -65,9 +63,9 @@ import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 enum class ArenaVehicleMode(val label: String) {
     CAR("RC Car / Rover"),
@@ -77,31 +75,105 @@ enum class ArenaVehicleMode(val label: String) {
     AIR_TANK("Air Tank")
 }
 
-// Expanded proving ground world coordinates: X, Y in [-2.4 .. +2.4] meters (~480 cm x 480 cm)
-private const val WORLD_HALF = 2.4f
+// Wide 16.0m x 16.0m Open Proving Ground (X, Y in [-8.0 .. +8.0] meters = 1600 cm x 1600 cm)
+private const val WORLD_HALF = 8.0f
+
+private enum class ObstacleStyle {
+    GLASS_TOWER,
+    BRICK_BUILDING,
+    HANGAR,
+    WOOD_CRATE,
+    HAZARD_BARRIER
+}
 
 private data class WorldObstacle(
     val x: Float,
     val y: Float,
     val hx: Float,
     val hy: Float,
-    val height: Float,
+    val halfHeight: Float,
+    val style: ObstacleStyle,
     val topColor: Color,
     val sideColor: Color,
-    val frontColor: Color,
+    val accentColor: Color,
     val label: String
 )
 
+// Spaced well clear of origin Helipad (0,0) and Car spawn (-1.6, -2.0) for long-distance driving & flight
 private val worldObstacles = listOf(
-    WorldObstacle(+0.95f, +0.35f, 0.24f, 0.34f, 0.34f, Color(0xFFF59E0B), Color(0xFF92400E), Color(0xFFB45309), "Crate A"),
-    WorldObstacle(-0.85f, +0.85f, 0.30f, 0.22f, 0.55f, Color(0xFFFB7185), Color(0xFF9F1239), Color(0xFFE11D48), "Tower B"),
-    WorldObstacle(+1.10f, -1.05f, 0.26f, 0.26f, 0.42f, Color(0xFF34D399), Color(0xFF065F46), Color(0xFF059669), "Block C"),
-    WorldObstacle(-1.25f, -0.70f, 0.22f, 0.42f, 0.72f, Color(0xFFA78BFA), Color(0xFF5B21B6), Color(0xFF7C3AED), "Pillar D"),
-    WorldObstacle(+0.05f, +1.55f, 0.48f, 0.18f, 0.28f, Color(0xFF38BDF8), Color(0xFF0369A1), Color(0xFF0284C7), "Barrier E")
+    WorldObstacle(
+        x = +3.9f, y = +3.8f, hx = 0.85f, hy = 0.75f, halfHeight = 1.25f,
+        style = ObstacleStyle.GLASS_TOWER,
+        topColor = Color(0xFF475569), sideColor = Color(0xFF1E3A5F), accentColor = Color(0xFF38BDF8),
+        label = "Tech Tower"
+    ),
+    WorldObstacle(
+        x = -4.1f, y = +3.6f, hx = 0.75f, hy = 0.90f, halfHeight = 1.05f,
+        style = ObstacleStyle.BRICK_BUILDING,
+        topColor = Color(0xFF64748B), sideColor = Color(0xFF7C2D12), accentColor = Color(0xFFFDE68A),
+        label = "Control Bldg"
+    ),
+    WorldObstacle(
+        x = +4.2f, y = -3.6f, hx = 1.05f, hy = 0.80f, halfHeight = 0.72f,
+        style = ObstacleStyle.HANGAR,
+        topColor = Color(0xFF64748B), sideColor = Color(0xFF334155), accentColor = Color(0xFF22D3EE),
+        label = "Drone Hangar"
+    ),
+    WorldObstacle(
+        x = -3.8f, y = -3.7f, hx = 0.55f, hy = 0.55f, halfHeight = 0.50f,
+        style = ObstacleStyle.WOOD_CRATE,
+        topColor = Color(0xFFD97706), sideColor = Color(0xFF92400E), accentColor = Color(0xFFFBBF24),
+        label = "Cargo Crate"
+    ),
+    WorldObstacle(
+        x = +0.2f, y = -5.4f, hx = 1.45f, hy = 0.24f, halfHeight = 0.30f,
+        style = ObstacleStyle.HAZARD_BARRIER,
+        topColor = Color(0xFFF59E0B), sideColor = Color(0xFF1E293B), accentColor = Color(0xFFFACC15),
+        label = "South Barrier"
+    ),
+    WorldObstacle(
+        x = -0.3f, y = +5.6f, hx = 0.70f, hy = 0.55f, halfHeight = 0.55f,
+        style = ObstacleStyle.WOOD_CRATE,
+        topColor = Color(0xFF059669), sideColor = Color(0xFF065F46), accentColor = Color(0xFF6EE7B7),
+        label = "Supply Depot"
+    )
 )
 
-private data class Vec3(val x: Float, val y: Float, val z: Float)
-private data class ProjPt(val pt: Offset, val depth: Float)
+private data class Vec3(val x: Float, val y: Float, val z: Float) {
+    operator fun plus(o: Vec3) = Vec3(x + o.x, y + o.y, z + o.z)
+    operator fun minus(o: Vec3) = Vec3(x - o.x, y - o.y, z - o.z)
+    operator fun times(s: Float) = Vec3(x * s, y * s, z * s)
+}
+
+private fun cross(a: Vec3, b: Vec3) = Vec3(
+    a.y * b.z - a.z * b.y,
+    a.z * b.x - a.x * b.z,
+    a.x * b.y - a.y * b.x
+)
+
+private fun dot(a: Vec3, b: Vec3) = a.x * b.x + a.y * b.y + a.z * b.z
+
+private fun normalize(v: Vec3): Vec3 {
+    val len = sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+    return if (len < 1e-5f) Vec3(0f, 0f, 1f) else Vec3(v.x / len, v.y / len, v.z / len)
+}
+
+private val SUN_DIR = normalize(Vec3(0.45f, -0.58f, 0.72f))
+
+private fun shadeColor(base: Color, normal: Vec3, ambient: Float = 0.42f, diffuseStrength: Float = 0.72f): Color {
+    val n = normalize(normal)
+    val nDotL = dot(n, SUN_DIR).coerceAtLeast(0f)
+    val rim = dot(n, Vec3(-0.4f, 0.5f, 0.35f)).coerceAtLeast(0f) * 0.14f
+    val factor = (ambient + nDotL * diffuseStrength + rim).coerceIn(0.32f, 1.24f)
+    return Color(
+        red = (base.red * factor).coerceIn(0f, 1f),
+        green = (base.green * factor).coerceIn(0f, 1f),
+        blue = (base.blue * factor).coerceIn(0f, 1f),
+        alpha = base.alpha
+    )
+}
+
+private data class ProjPt(val pt: Offset, val depth: Float, val valid: Boolean)
 
 private fun project3D(
     p: Vec3,
@@ -110,7 +182,7 @@ private fun project3D(
     h: Float,
     yawDeg: Float,
     pitchDeg: Float,
-    camDist: Float = 2.75f
+    camDist: Float
 ): ProjPt {
     val dx = p.x - camTarget.x
     val dy = p.y - camTarget.y
@@ -130,72 +202,268 @@ private fun project3D(
     val yCam = y1 * cosP - z1 * sinP + camDist
     val zCam = y1 * sinP + z1 * cosP
 
-    val safeDepth = yCam.coerceAtLeast(0.42f)
-    val fov = minOf(w, h) * 1.18f
+    val valid = yCam >= 0.28f
+    val safeDepth = yCam.coerceAtLeast(0.28f)
+    val fov = minOf(w, h) * 1.15f
     val sx = w * 0.50f + (x1 / safeDepth) * fov
     val sy = h * 0.58f - (zCam / safeDepth) * fov
-    return ProjPt(Offset(sx, sy), safeDepth)
+    return ProjPt(Offset(sx, sy), safeDepth, valid)
 }
 
-private fun DrawScope.drawPoly3D(pts: List<ProjPt>, fill: Color, stroke: Color? = null) {
-    if (pts.size < 3) return
+private data class SceneQuad(
+    val pts: List<ProjPt>,
+    val avgDepth: Float,
+    val fill: Color,
+    val stroke: Color? = null,
+    val strokeWidth: Float = 1.2f
+)
+
+private fun DrawScope.drawSceneQuad(q: SceneQuad) {
+    if (q.pts.size < 3 || q.pts.any { !it.valid }) return
     val path = Path().apply {
-        moveTo(pts[0].pt.x, pts[0].pt.y)
-        for (i in 1 until pts.size) lineTo(pts[i].pt.x, pts[i].pt.y)
+        moveTo(q.pts[0].pt.x, q.pts[0].pt.y)
+        for (i in 1 until q.pts.size) lineTo(q.pts[i].pt.x, q.pts[i].pt.y)
         close()
     }
-    drawPath(path, fill)
-    if (stroke != null) drawPath(path, stroke, style = Stroke(1.3f))
+    drawPath(path, q.fill)
+    if (q.stroke != null) drawPath(path, q.stroke, style = Stroke(q.strokeWidth))
 }
 
-private data class Face3D(val pts: List<ProjPt>, val avgDepth: Float, val fill: Color, val stroke: Color?)
-
-private fun DrawScope.drawBox3D(
-    center: Vec3,
-    halfSize: Vec3,
-    rotZDeg: Float,
+private fun DrawScope.drawLine3D(
+    a: Vec3,
+    b: Vec3,
+    color: Color,
+    strokeWidth: Float,
     camTarget: Vec3,
     w: Float,
     h: Float,
     yawDeg: Float,
     pitchDeg: Float,
+    camDist: Float,
+    cap: StrokeCap = StrokeCap.Butt
+) {
+    val pa = project3D(a, camTarget, w, h, yawDeg, pitchDeg, camDist)
+    val pb = project3D(b, camTarget, w, h, yawDeg, pitchDeg, camDist)
+    if (pa.valid && pb.valid) {
+        drawLine(color, pa.pt, pb.pt, strokeWidth, cap = cap)
+    }
+}
+
+private fun addLitQuad(
+    out: MutableList<SceneQuad>,
+    v0: Vec3,
+    v1: Vec3,
+    v2: Vec3,
+    v3: Vec3,
+    baseColor: Color,
+    camTarget: Vec3,
+    w: Float,
+    h: Float,
+    yawDeg: Float,
+    pitchDeg: Float,
+    camDist: Float,
+    stroke: Color? = null,
+    applyLighting: Boolean = true,
+    depthBias: Float = 0f
+) {
+    val p0 = project3D(v0, camTarget, w, h, yawDeg, pitchDeg, camDist)
+    val p1 = project3D(v1, camTarget, w, h, yawDeg, pitchDeg, camDist)
+    val p2 = project3D(v2, camTarget, w, h, yawDeg, pitchDeg, camDist)
+    val p3 = project3D(v3, camTarget, w, h, yawDeg, pitchDeg, camDist)
+    if (!p0.valid || !p1.valid || !p2.valid || !p3.valid) return
+
+    val fill = if (applyLighting) {
+        val n = cross(v1 - v0, v2 - v0)
+        shadeColor(baseColor, n)
+    } else {
+        baseColor
+    }
+    val avgD = ((p0.depth + p1.depth + p2.depth + p3.depth) * 0.25f) + depthBias
+    out += SceneQuad(listOf(p0, p1, p2, p3), avgD, fill, stroke)
+}
+
+private fun addLitBox(
+    out: MutableList<SceneQuad>,
+    center: Vec3,
+    halfSize: Vec3,
+    rotZDeg: Float,
     topColor: Color,
     sideColor: Color,
     frontColor: Color,
-    edgeColor: Color? = Color(0x55FFFFFF)
+    camTarget: Vec3,
+    w: Float,
+    h: Float,
+    yawDeg: Float,
+    pitchDeg: Float,
+    camDist: Float,
+    edgeColor: Color? = Color(0x44FFFFFF),
+    applyLighting: Boolean = true,
+    depthBias: Float = 0f
 ) {
     val rad = rotZDeg * (PI / 180.0)
     val ca = cos(rad).toFloat()
     val sa = sin(rad).toFloat()
-    fun localToWorld(lx: Float, ly: Float, lz: Float) = Vec3(
+    fun ltw(lx: Float, ly: Float, lz: Float) = Vec3(
         center.x + lx * ca - ly * sa,
         center.y + lx * sa + ly * ca,
         center.z + lz
     )
 
     val hx = halfSize.x; val hy = halfSize.y; val hz = halfSize.z
-    val b0 = project3D(localToWorld(-hx, -hy, -hz), camTarget, w, h, yawDeg, pitchDeg)
-    val b1 = project3D(localToWorld(+hx, -hy, -hz), camTarget, w, h, yawDeg, pitchDeg)
-    val b2 = project3D(localToWorld(+hx, +hy, -hz), camTarget, w, h, yawDeg, pitchDeg)
-    val b3 = project3D(localToWorld(-hx, +hy, -hz), camTarget, w, h, yawDeg, pitchDeg)
+    val b0 = ltw(-hx, -hy, -hz); val b1 = ltw(+hx, -hy, -hz)
+    val b2 = ltw(+hx, +hy, -hz); val b3 = ltw(-hx, +hy, -hz)
+    val t0 = ltw(-hx, -hy, +hz); val t1 = ltw(+hx, -hy, +hz)
+    val t2 = ltw(+hx, +hy, +hz); val t3 = ltw(-hx, +hy, +hz)
 
-    val t0 = project3D(localToWorld(-hx, -hy, +hz), camTarget, w, h, yawDeg, pitchDeg)
-    val t1 = project3D(localToWorld(+hx, -hy, +hz), camTarget, w, h, yawDeg, pitchDeg)
-    val t2 = project3D(localToWorld(+hx, +hy, +hz), camTarget, w, h, yawDeg, pitchDeg)
-    val t3 = project3D(localToWorld(-hx, +hy, +hz), camTarget, w, h, yawDeg, pitchDeg)
+    // Outward winding so cross(v1 - v0, v2 - v0) points outward for accurate sun shading
+    addLitQuad(out, b0, b1, t1, t0, sideColor, camTarget, w, h, yawDeg, pitchDeg, camDist, edgeColor, applyLighting, depthBias)
+    addLitQuad(out, b1, b2, t2, t1, frontColor, camTarget, w, h, yawDeg, pitchDeg, camDist, edgeColor, applyLighting, depthBias)
+    addLitQuad(out, b2, b3, t3, t2, sideColor, camTarget, w, h, yawDeg, pitchDeg, camDist, edgeColor, applyLighting, depthBias)
+    addLitQuad(out, b3, b0, t0, t3, frontColor, camTarget, w, h, yawDeg, pitchDeg, camDist, edgeColor, applyLighting, depthBias)
+    addLitQuad(out, t0, t1, t2, t3, topColor, camTarget, w, h, yawDeg, pitchDeg, camDist, edgeColor, applyLighting, depthBias)
+}
 
-    fun face(list: List<ProjPt>, col: Color) =
-        Face3D(list, list.map { it.depth }.average().toFloat(), col, edgeColor)
+private fun addObstacleWithDetails(
+    out: MutableList<SceneQuad>,
+    ob: WorldObstacle,
+    camTarget: Vec3,
+    w: Float,
+    h: Float,
+    yawDeg: Float,
+    pitchDeg: Float,
+    camDist: Float
+) {
+    val c = Vec3(ob.x, ob.y, ob.halfHeight)
+    val hs = Vec3(ob.hx, ob.hy, ob.halfHeight)
+    addLitBox(
+        out, c, hs, 0f,
+        topColor = ob.topColor,
+        sideColor = ob.sideColor,
+        frontColor = ob.sideColor,
+        camTarget = camTarget, w = w, h = h, yawDeg = yawDeg, pitchDeg = pitchDeg, camDist = camDist,
+        edgeColor = Color(0x55E2E8F0)
+    )
 
-    val faces = listOf(
-        face(listOf(b0, b1, t1, t0), sideColor),
-        face(listOf(b1, b2, t2, t1), frontColor),
-        face(listOf(b2, b3, t3, t2), sideColor),
-        face(listOf(b3, b0, t0, t3), frontColor),
-        face(listOf(t0, t1, t2, t3), topColor)
-    ).sortedByDescending { it.avgDepth }
+    val x0 = ob.x - ob.hx; val x1 = ob.x + ob.hx
+    val y0 = ob.y - ob.hy; val y1 = ob.y + ob.hy
+    val zTop = ob.halfHeight * 2f
 
-    for (f in faces) drawPoly3D(f.pts, f.fill, f.stroke)
+    when (ob.style) {
+        ObstacleStyle.GLASS_TOWER, ObstacleStyle.BRICK_BUILDING -> {
+            // Rooftop parapet trim + AC/Solar box
+            addLitBox(
+                out, Vec3(ob.x, ob.y, zTop + 0.06f), Vec3(ob.hx * 0.42f, ob.hy * 0.42f, 0.06f), 0f,
+                topColor = Color(0xFF94A3B8), sideColor = Color(0xFF475569), frontColor = Color(0xFF64748B),
+                camTarget = camTarget, w = w, h = h, yawDeg = yawDeg, pitchDeg = pitchDeg, camDist = camDist,
+                edgeColor = Color(0x66FFFFFF)
+            )
+            // Multi-story illuminated & glass window rows on all 4 walls
+            val floors = if (ob.style == ObstacleStyle.GLASS_TOWER) 4 else 3
+            val cols = 3
+            val winGlow = if (ob.style == ObstacleStyle.GLASS_TOWER) Color(0xFF7DD3FC) else Color(0xFFFDE68A)
+            val winDark = Color(0xFF0F172A)
+            val eps = 0.012f
+
+            for (fl in 0 until floors) {
+                val zLo = 0.28f + fl * ((zTop - 0.38f) / floors)
+                val zHi = zLo + ((zTop - 0.38f) / floors) * 0.56f
+                for (col in 0 until cols) {
+                    val lit = ((fl + col) % 3 != 1)
+                    val colFill = if (lit) winGlow else winDark
+                    val u0 = (col + 0.18f) / cols
+                    val u1 = (col + 0.82f) / cols
+
+                    val wx0 = x0 + (x1 - x0) * u0
+                    val wx1 = x0 + (x1 - x0) * u1
+                    addLitQuad(
+                        out, Vec3(wx0, y0 - eps, zLo), Vec3(wx1, y0 - eps, zLo),
+                        Vec3(wx1, y0 - eps, zHi), Vec3(wx0, y0 - eps, zHi),
+                        colFill, camTarget, w, h, yawDeg, pitchDeg, camDist,
+                        stroke = Color(0x550F172A), applyLighting = !lit, depthBias = -0.02f
+                    )
+                    addLitQuad(
+                        out, Vec3(wx1, y1 + eps, zLo), Vec3(wx0, y1 + eps, zLo),
+                        Vec3(wx0, y1 + eps, zHi), Vec3(wx1, y1 + eps, zHi),
+                        colFill, camTarget, w, h, yawDeg, pitchDeg, camDist,
+                        stroke = Color(0x550F172A), applyLighting = !lit, depthBias = -0.02f
+                    )
+
+                    val wy0 = y0 + (y1 - y0) * u0
+                    val wy1 = y0 + (y1 - y0) * u1
+                    addLitQuad(
+                        out, Vec3(x1 + eps, wy0, zLo), Vec3(x1 + eps, wy1, zLo),
+                        Vec3(x1 + eps, wy1, zHi), Vec3(x1 + eps, wy0, zHi),
+                        colFill, camTarget, w, h, yawDeg, pitchDeg, camDist,
+                        stroke = Color(0x550F172A), applyLighting = !lit, depthBias = -0.02f
+                    )
+                    addLitQuad(
+                        out, Vec3(x0 - eps, wy1, zLo), Vec3(x0 - eps, wy0, zLo),
+                        Vec3(x0 - eps, wy0, zHi), Vec3(x0 - eps, wy1, zHi),
+                        colFill, camTarget, w, h, yawDeg, pitchDeg, camDist,
+                        stroke = Color(0x550F172A), applyLighting = !lit, depthBias = -0.02f
+                    )
+                }
+            }
+        }
+
+        ObstacleStyle.HANGAR -> {
+            // Large dark cargo bay door + illuminated neon trim strip
+            val eps = 0.012f
+            addLitQuad(
+                out, Vec3(ob.x - 0.52f, y0 - eps, 0.02f), Vec3(ob.x + 0.52f, y0 - eps, 0.02f),
+                Vec3(ob.x + 0.52f, y0 - eps, zTop * 0.72f), Vec3(ob.x - 0.52f, y0 - eps, zTop * 0.72f),
+                Color(0xFF0F172A), camTarget, w, h, yawDeg, pitchDeg, camDist,
+                stroke = ob.accentColor, applyLighting = false, depthBias = -0.02f
+            )
+            addLitQuad(
+                out, Vec3(x0 - eps, ob.y - 0.40f, zTop * 0.65f), Vec3(x0 - eps, ob.y + 0.40f, zTop * 0.65f),
+                Vec3(x0 - eps, ob.y + 0.40f, zTop * 0.85f), Vec3(x0 - eps, ob.y - 0.40f, zTop * 0.85f),
+                Color(0xFF38BDF8), camTarget, w, h, yawDeg, pitchDeg, camDist,
+                stroke = null, applyLighting = false, depthBias = -0.02f
+            )
+        }
+
+        ObstacleStyle.WOOD_CRATE -> {
+            // Inset cargo crate panel & trim band on faces
+            val eps = 0.012f
+            val m = 0.14f
+            addLitQuad(
+                out, Vec3(x0 + m, y0 - eps, m), Vec3(x1 - m, y0 - eps, m),
+                Vec3(x1 - m, y0 - eps, zTop - m), Vec3(x0 + m, y0 - eps, zTop - m),
+                ob.accentColor.copy(alpha = 0.45f), camTarget, w, h, yawDeg, pitchDeg, camDist,
+                stroke = ob.sideColor, depthBias = -0.02f
+            )
+            addLitQuad(
+                out, Vec3(x1 + eps, y0 + m, m), Vec3(x1 + eps, y1 - m, m),
+                Vec3(x1 + eps, y1 - m, zTop - m), Vec3(x1 + eps, y0 + m, zTop - m),
+                ob.accentColor.copy(alpha = 0.45f), camTarget, w, h, yawDeg, pitchDeg, camDist,
+                stroke = ob.sideColor, depthBias = -0.02f
+            )
+        }
+
+        ObstacleStyle.HAZARD_BARRIER -> {
+            // High-visibility amber/black chevron stripes along the front & back
+            val stripes = 6
+            val eps = 0.012f
+            for (s in 0 until stripes) {
+                val sx0 = x0 + (x1 - x0) * (s.toFloat() / stripes)
+                val sx1 = x0 + (x1 - x0) * ((s + 1).toFloat() / stripes)
+                val col = if (s % 2 == 0) Color(0xFFFACC15) else Color(0xFF0F172A)
+                addLitQuad(
+                    out, Vec3(sx0, y0 - eps, 0.08f), Vec3(sx1, y0 - eps, 0.08f),
+                    Vec3(sx1, y0 - eps, zTop - 0.06f), Vec3(sx0, y0 - eps, zTop - 0.06f),
+                    col, camTarget, w, h, yawDeg, pitchDeg, camDist,
+                    applyLighting = s % 2 != 0, depthBias = -0.02f
+                )
+                addLitQuad(
+                    out, Vec3(sx1, y1 + eps, 0.08f), Vec3(sx0, y1 + eps, 0.08f),
+                    Vec3(sx0, y1 + eps, zTop - 0.06f), Vec3(sx1, y1 + eps, zTop - 0.06f),
+                    col, camTarget, w, h, yawDeg, pitchDeg, camDist,
+                    applyLighting = s % 2 != 0, depthBias = -0.02f
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -266,7 +534,8 @@ fun MotionTestArena(
     var is3DView by remember { mutableStateOf(true) }
     var manualPlay by remember { mutableStateOf(false) }
     var camYawDeg by remember { mutableFloatStateOf(32f) }
-    var camPitchDeg by remember { mutableFloatStateOf(26f) }
+    var camPitchDeg by remember { mutableFloatStateOf(24f) }
+    var camZoom by remember { mutableFloatStateOf(1.0f) }
 
     // Manual Game Controls state
     var holdFwd by remember { mutableStateOf(false) }
@@ -276,18 +545,19 @@ fun MotionTestArena(
     var holdUp by remember { mutableStateOf(false) }
     var holdDown by remember { mutableStateOf(false) }
 
-    // RC Car world coordinates (meters in [-WORLD_HALF .. +WORLD_HALF])
-    var carX by remember { mutableFloatStateOf(-0.6f) }
-    var carY by remember { mutableFloatStateOf(-0.5f) }
-    var carHeadingDeg by remember { mutableFloatStateOf(20f) }
+    // RC Car world coordinates in 16m x 16m arena
+    var carX by remember { mutableFloatStateOf(-1.6f) }
+    var carY by remember { mutableFloatStateOf(-1.8f) }
+    var carHeadingDeg by remember { mutableFloatStateOf(35f) }
     var wheelSpinDeg by remember { mutableFloatStateOf(0f) }
+    var wheelSteerDeg by remember { mutableFloatStateOf(0f) }
     var carSpeedCmS by remember { mutableFloatStateOf(0f) }
-    var sonarDistances by remember { mutableStateOf(listOf(250f, 250f, 250f, 250f)) } // FL, FR, RL, RR
+    var sonarDistances by remember { mutableStateOf(listOf(400f, 400f, 400f, 400f)) }
 
     // Helicopter & Drone 3D world flight coordinates
     var airX by remember { mutableFloatStateOf(0f) }
     var airY by remember { mutableFloatStateOf(0f) }
-    var airHeadingDeg by remember { mutableFloatStateOf(0f) }
+    var airHeadingDeg by remember { mutableFloatStateOf(25f) }
     var heliAltMeters by remember { mutableFloatStateOf(0f) }
     var heliVelMs by remember { mutableFloatStateOf(0f) }
     var rotorAngleDeg by remember { mutableFloatStateOf(0f) }
@@ -358,37 +628,37 @@ fun MotionTestArena(
         else -> 0f
     }
 
-    // Raycast in world meters -> centimeters (1 world unit = 100 cm, max 300 cm range!)
-    fun rayDistanceCm(ox: Float, oy: Float, angleDeg: Float, altZ: Float = 0.08f): Float {
+    // Raycast in meters -> centimeters (HC-SR04 up to 400 cm)
+    fun rayDistanceCm(ox: Float, oy: Float, angleDeg: Float, altZ: Float = 0.12f): Float {
         val rad = angleDeg * (PI / 180.0)
-        var step = 0.05f
-        while (step <= 3.00f) {
+        var step = 0.08f
+        while (step <= 4.00f) {
             val rx = ox + cos(rad).toFloat() * step
             val ry = oy + sin(rad).toFloat() * step
-            val outOfBounds = abs(rx) >= (WORLD_HALF - 0.08f) || abs(ry) >= (WORLD_HALF - 0.08f)
+            val outOfBounds = abs(rx) >= (WORLD_HALF - 0.12f) || abs(ry) >= (WORLD_HALF - 0.12f)
             val hitOb = worldObstacles.any { ob ->
-                altZ <= (ob.height * 2f + 0.08f) &&
+                altZ <= (ob.halfHeight * 2f + 0.10f) &&
                     rx in (ob.x - ob.hx)..(ob.x + ob.hx) &&
                     ry in (ob.y - ob.hy)..(ob.y + ob.hy)
             }
-            if (outOfBounds || hitOb) return (step * 100f).coerceIn(5f, 300f)
-            step += 0.05f
+            if (outOfBounds || hitOb) return (step * 100f).coerceIn(8f, 400f)
+            step += 0.06f
         }
-        return 300f
+        return 400f
     }
 
     fun hitObstacleAt(px: Float, py: Float, radius: Float, altZ: Float): WorldObstacle? {
         if (abs(px) >= WORLD_HALF - radius || abs(py) >= WORLD_HALF - radius) {
-            return WorldObstacle(0f, 0f, 0f, 0f, 2f, Color.Red, Color.Red, Color.Red, "Arena Wall")
+            return WorldObstacle(0f, 0f, 0f, 0f, 2f, ObstacleStyle.HAZARD_BARRIER, Color.Red, Color.Red, Color.Red, "Perimeter Wall")
         }
         return worldObstacles.firstOrNull { ob ->
-            altZ <= (ob.height * 2f + 0.05f) &&
+            altZ <= (ob.halfHeight * 2f + 0.06f) &&
                 px in (ob.x - ob.hx - radius)..(ob.x + ob.hx + radius) &&
                 py in (ob.y - ob.hy - radius)..(ob.y + ob.hy + radius)
         }
     }
 
-    // 30fps Physics + Realistic Proximity Buzzer Loop
+    // 30fps Physics + Proactive Auto Obstacle Avoidance + Realistic Parking-Radar Buzzer Loop
     LaunchedEffect(mode, isRunning, manualPlay) {
         while (true) {
             val dt = 0.033f
@@ -404,19 +674,30 @@ fun MotionTestArena(
                     val manualSteer = (if (holdRight) -1f else 0f) + (if (holdLeft) 1f else 0f)
                     val hasManualInput = abs(manualDrive) > 0.01f || abs(manualSteer) > 0.01f
                     val effDrive = if (manualPlay || hasManualInput) manualDrive else pinDriveForward
-                    val effSteer = if (manualPlay || hasManualInput) manualSteer * 70f else pinSteerDeg
 
-                    val vWorld = effDrive * 0.85f // up to ~85 cm/s in large 4.8m arena
-                    carSpeedCmS = effDrive * 145f
-                    wheelSpinDeg = (wheelSpinDeg + effDrive * 24f) % 360f
+                    // Proactive autonomous steering when approaching buildings/walls
+                    val frontMin = minOf(sonarDistances[0], sonarDistances[1])
+                    val autoAvoidSteer = if (!manualPlay && !hasManualInput && abs(pinDriveForward) > 0.05f && frontMin < 95f) {
+                        if (sonarDistances[0] >= sonarDistances[1]) +68f else -68f
+                    } else 0f
+                    val effSteer = if (manualPlay || hasManualInput) {
+                        manualSteer * 72f
+                    } else {
+                        if (abs(pinSteerDeg) > 2f) pinSteerDeg else autoAvoidSteer
+                    }
+                    wheelSteerDeg = (effSteer * 0.42f).coerceIn(-30f, 30f)
+
+                    val vWorld = effDrive * 1.45f // fast, smooth driving in 16m open proving ground
+                    carSpeedCmS = effDrive * 185f
+                    wheelSpinDeg = (wheelSpinDeg + effDrive * 28f) % 360f
 
                     if (abs(effDrive) > 0.03f || abs(effSteer) > 1f) {
                         val turnRate = if (effDrive < -0.05f && manualPlay) -effSteer else effSteer
-                        carHeadingDeg = (carHeadingDeg + turnRate * dt * 2.1f) % 360f
+                        carHeadingDeg = (carHeadingDeg + turnRate * dt * 1.95f) % 360f
                         val rad = carHeadingDeg * (PI / 180.0)
-                        val nx = (carX + cos(rad).toFloat() * vWorld * dt).coerceIn(-WORLD_HALF + 0.14f, WORLD_HALF - 0.14f)
-                        val ny = (carY + sin(rad).toFloat() * vWorld * dt).coerceIn(-WORLD_HALF + 0.14f, WORLD_HALF - 0.14f)
-                        val hit = hitObstacleAt(nx, ny, radius = 0.14f, altZ = 0.10f)
+                        val nx = (carX + cos(rad).toFloat() * vWorld * dt).coerceIn(-WORLD_HALF + 0.28f, WORLD_HALF - 0.28f)
+                        val ny = (carY + sin(rad).toFloat() * vWorld * dt).coerceIn(-WORLD_HALF + 0.28f, WORLD_HALF - 0.28f)
+                        val hit = hitObstacleAt(nx, ny, radius = 0.28f, altZ = 0.14f)
                         if (hit == null) {
                             carX = nx
                             carY = ny
@@ -425,13 +706,13 @@ fun MotionTestArena(
                             collisionBanner = "HIT: ${hit.label}!"
                             collisionTicks = 24
                             if (!manualPlay) {
-                                carHeadingDeg = (carHeadingDeg + 28f) % 360f
+                                carHeadingDeg = (carHeadingDeg + 42f) % 360f
                             }
                         }
                     }
 
                     // 4-Directional Ultrasonic Sensors (Front-L, Front-R, Rear-L, Rear-R)
-                    val rayOffsets = listOf(-20f, +20f, +160f, -160f)
+                    val rayOffsets = listOf(-22f, +22f, +158f, -158f)
                     val dists = rayOffsets.map { offset -> rayDistanceCm(carX, carY, carHeadingDeg + offset) }
                     sonarDistances = dists
                     val usParts = diagram.parts.filter { it.type == ComponentType.ULTRASONIC_HCSR04 }
@@ -448,9 +729,9 @@ fun MotionTestArena(
                     val proxHz = when {
                         !movingOrManual -> 0
                         collisionTicks > 0 -> if ((beepPhaseTick / 2) % 2 == 0) 1850 else 1320
-                        minDist < 28f -> 1550
-                        minDist < 55f -> if ((beepPhaseTick / 3) % 2 == 0) 1150 else 0
-                        minDist < 95f -> if ((beepPhaseTick / 8) % 2 == 0) 780 else 0
+                        minDist < 38f -> 1550
+                        minDist < 75f -> if ((beepPhaseTick / 3) % 2 == 0) 1150 else 0
+                        minDist < 130f -> if ((beepPhaseTick / 8) % 2 == 0) 780 else 0
                         else -> 0
                     }
                     onProximityBeep(proxHz)
@@ -458,34 +739,33 @@ fun MotionTestArena(
 
                 ArenaVehicleMode.HELICOPTER, ArenaVehicleMode.DRONE -> {
                     val manualAltAccel = when {
-                        holdUp -> +9.5f
-                        holdDown -> -9.5f
-                        manualPlay -> if (heliAltMeters > 0.1f) -0.4f else 0f // gentle hover/sink
+                        holdUp -> +11.5f
+                        holdDown -> -11.5f
+                        manualPlay -> if (heliAltMeters > 0.1f) -0.35f else 0f
                         else -> 0f
                     }
                     val activeFlight = isRunning || manualPlay || holdUp || holdDown || holdFwd || holdBack || holdLeft || holdRight
-                    val effectiveThrottle = if (holdUp) 0.95f else if (manualPlay && heliAltMeters > 0.05f) 0.58f else heliThrottlePct
-                    val targetRpm = effectiveThrottle * 3600f
+                    val effectiveThrottle = if (holdUp) 0.96f else if (manualPlay && heliAltMeters > 0.05f) 0.58f else heliThrottlePct
+                    val targetRpm = effectiveThrottle * 3800f
                     rotorRpm += (targetRpm - rotorRpm) * 0.16f
-                    rotorAngleDeg = (rotorAngleDeg + (rotorRpm / 3600f) * 52f + 2f) % 360f
+                    rotorAngleDeg = (rotorAngleDeg + (rotorRpm / 3800f) * 58f + 3f) % 360f
 
                     if (activeFlight) {
-                        val liftAccel = if (manualPlay || holdUp || holdDown) manualAltAccel else ((rotorRpm / 3600f) - 0.45f) * 12f
-                        heliVelMs = (heliVelMs + liftAccel * dt).coerceIn(-6f, 6f)
+                        val liftAccel = if (manualPlay || holdUp || holdDown) manualAltAccel else ((rotorRpm / 3800f) - 0.45f) * 14f
+                        heliVelMs = (heliVelMs + liftAccel * dt).coerceIn(-8f, 8f)
                         if (manualPlay && !holdUp && !holdDown && heliAltMeters > 0.1f) heliVelMs *= 0.85f
-                        heliAltMeters = (heliAltMeters + heliVelMs * dt).coerceIn(0f, 18f)
-                        if (heliAltMeters <= 0f || heliAltMeters >= 18f) heliVelMs = 0f
+                        heliAltMeters = (heliAltMeters + heliVelMs * dt).coerceIn(0f, 24f)
+                        if (heliAltMeters <= 0f || heliAltMeters >= 24f) heliVelMs = 0f
 
-                        // Horizontal flight controls (Forward/Back/Turn Left/Turn Right)
                         val yawTurn = ((if (holdLeft) 1f else 0f) - (if (holdRight) 1f else 0f)) * 95f
                         airHeadingDeg = (airHeadingDeg + yawTurn * dt) % 360f
                         val fwdInput = (if (holdFwd) 1f else 0f) - (if (holdBack) 1f else 0f)
-                        val hSpeed = fwdInput * 1.15f
+                        val hSpeed = fwdInput * 2.15f // spacious cruising speed across 16m arena
                         val rad = airHeadingDeg * (PI / 180.0)
-                        val nx = (airX + cos(rad).toFloat() * hSpeed * dt).coerceIn(-WORLD_HALF + 0.18f, WORLD_HALF - 0.18f)
-                        val ny = (airY + sin(rad).toFloat() * hSpeed * dt).coerceIn(-WORLD_HALF + 0.18f, WORLD_HALF - 0.18f)
-                        val altWorldZ = (heliAltMeters / 18f) * 1.25f + 0.12f
-                        val hit = hitObstacleAt(nx, ny, radius = 0.22f, altZ = altWorldZ)
+                        val nx = (airX + cos(rad).toFloat() * hSpeed * dt).coerceIn(-WORLD_HALF + 0.35f, WORLD_HALF - 0.35f)
+                        val ny = (airY + sin(rad).toFloat() * hSpeed * dt).coerceIn(-WORLD_HALF + 0.35f, WORLD_HALF - 0.35f)
+                        val altWorldZ = (heliAltMeters / 24f) * 2.6f + 0.15f
+                        val hit = hitObstacleAt(nx, ny, radius = 0.36f, altZ = altWorldZ)
                         if (hit == null) {
                             airX = nx
                             airY = ny
@@ -494,7 +774,7 @@ fun MotionTestArena(
                             collisionBanner = "HIT: ${hit.label}!"
                             collisionTicks = 24
                         }
-                        heliPitchDeg = (heliVelMs * 1.6f + fwdInput * 8f).coerceIn(-16f, 16f)
+                        heliPitchDeg = (heliVelMs * 1.4f + fwdInput * 10f).coerceIn(-16f, 16f)
 
                         val usParts = diagram.parts.filter { it.type == ComponentType.ULTRASONIC_HCSR04 }
                         if (isRunning && usParts.isNotEmpty()) {
@@ -503,12 +783,12 @@ fun MotionTestArena(
                         val nearDist = rayDistanceCm(airX, airY, airHeadingDeg, altWorldZ)
                         val proxHz = when {
                             collisionTicks > 0 -> if ((beepPhaseTick / 2) % 2 == 0) 1850 else 1320
-                            nearDist < 45f && heliAltMeters > 0.1f -> if ((beepPhaseTick / 3) % 2 == 0) 1150 else 0
+                            nearDist < 65f && heliAltMeters > 0.1f -> if ((beepPhaseTick / 3) % 2 == 0) 1150 else 0
                             else -> 0
                         }
                         onProximityBeep(proxHz)
                     } else {
-                        heliVelMs = -3f
+                        heliVelMs = -3.5f
                         heliAltMeters = (heliAltMeters + heliVelMs * dt).coerceAtLeast(0f)
                         rotorRpm *= 0.92f
                         heliPitchDeg *= 0.85f
@@ -542,13 +822,13 @@ fun MotionTestArena(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (is3DView) "3D Robotics Arena" else "2D Tactical Arena",
+                    text = if (is3DView) "3D Proving Ground" else "2D Tactical Map",
                     color = Color(0xFF64FFDA),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "4.8m Proving Ground • ${if (manualPlay) "Manual Pad" else "Arduino Auto"}",
+                    text = "16m × 16m Arena • ${if (manualPlay) "Manual Pad" else "Arduino Auto"}",
                     color = Color(0xFF94A3B8),
                     fontSize = 10.sp
                 )
@@ -585,11 +865,11 @@ fun MotionTestArena(
                 }
                 OutlinedButton(
                     onClick = {
-                        carX = -0.6f; carY = -0.5f; carHeadingDeg = 20f
-                        airX = 0f; airY = 0f; airHeadingDeg = 0f
+                        carX = -1.6f; carY = -1.8f; carHeadingDeg = 35f
+                        airX = 0f; airY = 0f; airHeadingDeg = 25f
                         heliAltMeters = 0f; heliVelMs = 0f
                         collisionBanner = null; collisionCount = 0; collisionTicks = 0
-                        camYawDeg = 32f; camPitchDeg = 26f
+                        camYawDeg = 32f; camPitchDeg = 24f; camZoom = 1.0f
                     },
                     border = BorderStroke(1.dp, Color(0xFF334155)),
                     shape = RoundedCornerShape(8.dp)
@@ -676,244 +956,381 @@ fun MotionTestArena(
                 val w = size.width
                 val h = size.height
 
+                val baseDist = when (mode) {
+                    ArenaVehicleMode.CAR -> 3.85f
+                    ArenaVehicleMode.HELICOPTER, ArenaVehicleMode.DRONE -> 4.10f
+                    else -> 2.85f
+                }
+                val camDist = (baseDist / camZoom).coerceIn(1.8f, 9.5f)
                 val camTarget = when (mode) {
-                    ArenaVehicleMode.CAR -> Vec3(carX * 0.72f, carY * 0.72f, 0.08f)
+                    ArenaVehicleMode.CAR -> Vec3(carX * 0.85f, carY * 0.85f, 0.14f)
                     ArenaVehicleMode.HELICOPTER, ArenaVehicleMode.DRONE -> Vec3(
-                        airX * 0.72f,
-                        airY * 0.72f,
-                        ((heliAltMeters / 18f) * 1.15f).coerceIn(0f, 1.15f) * 0.5f
+                        airX * 0.85f,
+                        airY * 0.85f,
+                        ((heliAltMeters / 24f) * 2.5f).coerceIn(0f, 2.5f) * 0.55f + 0.15f
                     )
-                    else -> Vec3(0f, 0f, 0.1f)
+                    else -> Vec3(0f, 0f, 0.12f)
                 }
 
                 if (is3DView) {
-                    // Large 4.8m x 4.8m 3D Proving Ground Grid
-                    val steps = 12
-                    for (i in -steps..steps) {
-                        val t = (i.toFloat() / steps) * WORLD_HALF
-                        val isBorder = i == -steps || i == steps
-                        val gridCol = when {
-                            isBorder -> Color(0xFF38BDF8)
-                            i % 3 == 0 -> Color(0xFF1E3A5F)
-                            else -> Color(0xFF121D30)
+                    // 1. Sky-to-Horizon Atmospheric Gradient Backdrop
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color(0xFF081426), Color(0xFF173052), Color(0xFF0B1324))
+                        )
+                    )
+
+                    // 2. Wide 16m x 16m Proving Ground Terrain, Road Lanes & Perimeter Walls
+                    val groundQuads = mutableListOf<SceneQuad>()
+                    val stepG = WORLD_HALF / 2f // 4x4 large asphalt slabs (4m each)
+                    for (gx in -2 until 2) {
+                        for (gy in -2 until 2) {
+                            val xA = gx * stepG; val xB = (gx + 1) * stepG
+                            val yA = gy * stepG; val yB = (gy + 1) * stepG
+                            val tone = if ((gx + gy) % 2 == 0) Color(0xFF111A2B) else Color(0xFF142034)
+                            addLitQuad(
+                                groundQuads,
+                                Vec3(xA, yA, 0f), Vec3(xB, yA, 0f), Vec3(xB, yB, 0f), Vec3(xA, yB, 0f),
+                                tone, camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                                stroke = Color(0x2838BDF8), applyLighting = false, depthBias = 8f
+                            )
                         }
-                        val strokeW = if (isBorder) 2.5f else 1f
-                        drawLine(
-                            gridCol,
-                            project3D(Vec3(t, -WORLD_HALF, 0f), camTarget, w, h, camYawDeg, camPitchDeg).pt,
-                            project3D(Vec3(t, +WORLD_HALF, 0f), camTarget, w, h, camYawDeg, camPitchDeg).pt,
-                            strokeW
-                        )
-                        drawLine(
-                            gridCol,
-                            project3D(Vec3(-WORLD_HALF, t, 0f), camTarget, w, h, camYawDeg, camPitchDeg).pt,
-                            project3D(Vec3(+WORLD_HALF, t, 0f), camTarget, w, h, camYawDeg, camPitchDeg).pt,
-                            strokeW
-                        )
                     }
+
+                    // Main N-S and E-W Asphalt Avenues intersecting near center
+                    addLitQuad(
+                        groundQuads,
+                        Vec3(-WORLD_HALF, -0.95f, 0.004f), Vec3(+WORLD_HALF, -0.95f, 0.004f),
+                        Vec3(+WORLD_HALF, +0.95f, 0.004f), Vec3(-WORLD_HALF, +0.95f, 0.004f),
+                        Color(0xFF1E293B), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                        applyLighting = false, depthBias = 7.5f
+                    )
+                    addLitQuad(
+                        groundQuads,
+                        Vec3(-0.95f, -WORLD_HALF, 0.005f), Vec3(+0.95f, -WORLD_HALF, 0.005f),
+                        Vec3(+0.95f, +WORLD_HALF, 0.005f), Vec3(-0.95f, +WORLD_HALF, 0.005f),
+                        Color(0xFF1E293B), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                        applyLighting = false, depthBias = 7.4f
+                    )
+
+                    // Concrete Helipad at (0, 0) with circular pad & glowing 'H'
+                    addLitQuad(
+                        groundQuads,
+                        Vec3(-0.90f, -0.90f, 0.009f), Vec3(+0.90f, -0.90f, 0.009f),
+                        Vec3(+0.90f, +0.90f, 0.009f), Vec3(-0.90f, +0.90f, 0.009f),
+                        Color(0xFF283548), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                        stroke = Color(0xFFFACC15), applyLighting = false, depthBias = 7.0f
+                    )
+                    // 'H' Marking Bars
+                    addLitQuad(
+                        groundQuads,
+                        Vec3(-0.32f, -0.40f, 0.013f), Vec3(-0.18f, -0.40f, 0.013f),
+                        Vec3(-0.18f, +0.40f, 0.013f), Vec3(-0.32f, +0.40f, 0.013f),
+                        Color(0xFFFACC15), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                        applyLighting = false, depthBias = 6.9f
+                    )
+                    addLitQuad(
+                        groundQuads,
+                        Vec3(+0.18f, -0.40f, 0.013f), Vec3(+0.32f, -0.40f, 0.013f),
+                        Vec3(+0.32f, +0.40f, 0.013f), Vec3(+0.18f, +0.40f, 0.013f),
+                        Color(0xFFFACC15), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                        applyLighting = false, depthBias = 6.9f
+                    )
+                    addLitQuad(
+                        groundQuads,
+                        Vec3(-0.18f, -0.07f, 0.013f), Vec3(+0.18f, -0.07f, 0.013f),
+                        Vec3(+0.18f, +0.07f, 0.013f), Vec3(-0.18f, +0.07f, 0.013f),
+                        Color(0xFFFACC15), camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                        applyLighting = false, depthBias = 6.9f
+                    )
+
+                    groundQuads.sortedByDescending { it.avgDepth }.forEach { drawSceneQuad(it) }
+
+                    // Road Dashed Lane Markings & Outer Proving Ground Grid Lines
+                    val gridSteps = 16
+                    for (i in -gridSteps..gridSteps) {
+                        val t = (i.toFloat() / gridSteps) * WORLD_HALF
+                        val isBorder = abs(i) == gridSteps
+                        val col = if (isBorder) Color(0xFF38BDF8) else Color(0x2294A3B8)
+                        drawLine3D(Vec3(t, -WORLD_HALF, 0.002f), Vec3(t, +WORLD_HALF, 0.002f), col, if (isBorder) 2.5f else 0.9f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                        drawLine3D(Vec3(-WORLD_HALF, t, 0.002f), Vec3(+WORLD_HALF, t, 0.002f), col, if (isBorder) 2.5f else 0.9f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                    }
+                    // Dashed Road Center Stripes
+                    for (d in -7..7) {
+                        if (abs(d) > 1) {
+                            val a = d.toFloat()
+                            drawLine3D(Vec3(a - 0.25f, 0f, 0.01f), Vec3(a + 0.25f, 0f, 0.01f), Color(0xFFF8FAFC), 2f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                            drawLine3D(Vec3(0f, a - 0.25f, 0.01f), Vec3(0f, a + 0.25f, 0.01f), Color(0xFFF8FAFC), 2f, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                        }
+                    }
+
+                    // 3. Unified Depth-Sorted 3D Scene (Obstacles + Vehicles)
+                    val sceneQuads = mutableListOf<SceneQuad>()
 
                     when (mode) {
                         ArenaVehicleMode.CAR, ArenaVehicleMode.DRONE, ArenaVehicleMode.HELICOPTER -> {
-                            // Draw all 5 3D Obstacles sorted by distance to camera
-                            val vx = if (mode == ArenaVehicleMode.CAR) carX else airX
-                            val vy = if (mode == ArenaVehicleMode.CAR) carY else airY
-                            val sortedObs = worldObstacles.sortedByDescending { ob ->
-                                hypot(ob.x - camTarget.x, ob.y - camTarget.y)
-                            }
-                            for (ob in sortedObs) {
-                                drawBox3D(
-                                    center = Vec3(ob.x, ob.y, ob.height),
-                                    halfSize = Vec3(ob.hx, ob.hy, ob.height),
-                                    rotZDeg = 0f,
-                                    camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                    topColor = ob.topColor,
-                                    sideColor = ob.sideColor,
-                                    frontColor = ob.frontColor
-                                )
+                            // Low Perimeter Jersey Safety Barriers on 4 arena edges
+                            val wallH = 0.22f
+                            addLitBox(sceneQuads, Vec3(0f, +WORLD_HALF, wallH), Vec3(WORLD_HALF, 0.14f, wallH), 0f, Color(0xFF94A3B8), Color(0xFF334155), Color(0xFF475569), camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x4438BDF8))
+                            addLitBox(sceneQuads, Vec3(0f, -WORLD_HALF, wallH), Vec3(WORLD_HALF, 0.14f, wallH), 0f, Color(0xFF94A3B8), Color(0xFF334155), Color(0xFF475569), camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x4438BDF8))
+                            addLitBox(sceneQuads, Vec3(+WORLD_HALF, 0f, wallH), Vec3(0.14f, WORLD_HALF, wallH), 0f, Color(0xFF94A3B8), Color(0xFF334155), Color(0xFF475569), camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x4438BDF8))
+                            addLitBox(sceneQuads, Vec3(-WORLD_HALF, 0f, wallH), Vec3(0.14f, WORLD_HALF, wallH), 0f, Color(0xFF94A3B8), Color(0xFF334155), Color(0xFF475569), camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x4438BDF8))
+
+                            // All 6 Textured Buildings, Hangar, Crates & Hazard Barrier
+                            for (ob in worldObstacles) {
+                                addObstacleWithDetails(sceneQuads, ob, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
                             }
 
                             if (mode == ArenaVehicleMode.CAR) {
-                                // Realistic 4-beam sonar radar cones (FL, FR, RL, RR)
-                                val rayMeta = listOf(
-                                    -20f to Color(0xFF22D3EE),
-                                    +20f to Color(0xFF38BDF8),
-                                    +160f to Color(0xFFFB923C),
-                                    -160f to Color(0xFFFBBF24)
-                                )
-                                rayMeta.forEachIndexed { idx, (off, col) ->
-                                    val dCm = sonarDistances[idx]
-                                    val dWorld = (dCm / 100f).coerceAtMost(2.5f)
-                                    val rad = (carHeadingDeg + off) * (PI / 180.0)
-                                    val p0 = project3D(Vec3(vx, vy, 0.09f), camTarget, w, h, camYawDeg, camPitchDeg).pt
-                                    val p1 = project3D(
-                                        Vec3(vx + cos(rad).toFloat() * dWorld, vy + sin(rad).toFloat() * dWorld, 0.09f),
-                                        camTarget, w, h, camYawDeg, camPitchDeg
-                                    ).pt
-                                    val beamCol = when {
-                                        dCm < 30f -> Color(0xFFEF4444)
-                                        dCm < 65f -> Color(0xFFF59E0B)
-                                        else -> col.copy(alpha = 0.65f)
-                                    }
-                                    drawLine(beamCol, p0, p1, if (dCm < 50f) 5.5f else 3.8f, cap = StrokeCap.Round)
-                                    if (dCm < 240f) drawCircle(beamCol, 5f, p1)
-                                }
-
-                                // Realistic 3D Car (Tires, Lower Chassis, Windshield Cabin, Headlights & Taillights)
                                 val cr = carHeadingDeg * (PI / 180.0)
                                 val fX = cos(cr).toFloat(); val fY = sin(cr).toFloat()
                                 val rX = -fY; val rY = fX
-                                // Ground shadow
-                                drawBox3D(
-                                    center = Vec3(vx, vy, 0.004f), halfSize = Vec3(0.16f, 0.11f, 0.003f),
-                                    rotZDeg = carHeadingDeg, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                    topColor = Color(0x88000000), sideColor = Color(0x88000000), frontColor = Color(0x88000000), edgeColor = null
+                                fun cPt(lx: Float, ly: Float, lz: Float) = Vec3(
+                                    carX + fX * lx + rX * ly,
+                                    carY + fY * lx + rY * ly,
+                                    lz
                                 )
+
+                                // Car Drop Shadow
+                                addLitBox(
+                                    sceneQuads, cPt(0f, 0f, 0.008f), Vec3(0.32f, 0.19f, 0.005f), carHeadingDeg,
+                                    Color(0x88000000), Color(0x88000000), Color(0x88000000),
+                                    camTarget, w, h, camYawDeg, camPitchDeg, camDist, edgeColor = null, applyLighting = false, depthBias = 0.2f
+                                )
+
+                                // 4 Tires (Front wheels pivot with wheelSteerDeg!) + Alloy Rims
                                 listOf(
-                                    Pair(+0.095f, +0.095f), Pair(+0.095f, -0.095f),
-                                    Pair(-0.095f, +0.095f), Pair(-0.095f, -0.095f)
-                                ).forEach { (df, dr) ->
-                                    drawBox3D(
-                                        center = Vec3(vx + fX * df + rX * dr, vy + fY * df + rY * dr, 0.042f),
-                                        halfSize = Vec3(0.044f, 0.022f, 0.042f),
-                                        rotZDeg = carHeadingDeg, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                        topColor = Color(0xFF334155), sideColor = Color(0xFF0F172A), frontColor = Color(0xFF1E293B)
+                                    Triple(+0.18f, +0.165f, true),
+                                    Triple(+0.18f, -0.165f, true),
+                                    Triple(-0.18f, +0.165f, false),
+                                    Triple(-0.18f, -0.165f, false)
+                                ).forEach { (lx, ly, isFront) ->
+                                    val wDeg = carHeadingDeg + if (isFront) wheelSteerDeg else 0f
+                                    // Rubber tire
+                                    addLitBox(
+                                        sceneQuads, cPt(lx, ly, 0.075f), Vec3(0.085f, 0.036f, 0.075f), wDeg,
+                                        Color(0xFF1E293B), Color(0xFF0F172A), Color(0xFF0F172A),
+                                        camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x44475569)
+                                    )
+                                    // Silver Alloy Rim Hub
+                                    addLitBox(
+                                        sceneQuads, cPt(lx, ly + if (ly > 0) 0.01f else -0.01f, 0.075f), Vec3(0.044f, 0.038f, 0.044f), wDeg,
+                                        Color(0xFFE2E8F0), Color(0xFF94A3B8), Color(0xFFCBD5E1),
+                                        camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x66FFFFFF)
                                     )
                                 }
-                                drawBox3D(
-                                    center = Vec3(vx, vy, 0.085f), halfSize = Vec3(0.145f, 0.082f, 0.045f),
-                                    rotZDeg = carHeadingDeg, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                    topColor = Color(0xFF0EA5E9), sideColor = Color(0xFF0369A1), frontColor = Color(0xFF0284C7)
+
+                                // Lower Chassis Body + Front Bumper + Chrome Grille
+                                addLitBox(
+                                    sceneQuads, cPt(0f, 0f, 0.135f), Vec3(0.285f, 0.145f, 0.060f), carHeadingDeg,
+                                    Color(0xFF0EA5E9), Color(0xFF0369A1), Color(0xFF0284C7),
+                                    camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x66BAE6FD)
                                 )
-                                drawBox3D(
-                                    center = Vec3(vx - fX * 0.015f, vy - fY * 0.015f, 0.148f),
-                                    halfSize = Vec3(0.075f, 0.064f, 0.032f),
-                                    rotZDeg = carHeadingDeg, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                    topColor = Color(0xFFBAE6FD), sideColor = Color(0xFF0284C7), frontColor = Color(0xFF7DD3FC)
+                                addLitBox(
+                                    sceneQuads, cPt(+0.285f, 0f, 0.115f), Vec3(0.022f, 0.135f, 0.034f), carHeadingDeg,
+                                    Color(0xFF64748B), Color(0xFF1E293B), Color(0xFF94A3B8),
+                                    camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x88FFFFFF)
                                 )
-                                // Headlight beams / Alarm beacons
-                                val headCol = if (anyLedLit || collisionTicks > 0) Color(0xFFFDE047) else Color(0xFF94A3B8)
-                                listOf(+0.052f, -0.052f).forEach { dr ->
-                                    val hp = project3D(Vec3(vx + fX * 0.15f + rX * dr, vy + fY * 0.15f + rY * dr, 0.09f), camTarget, w, h, camYawDeg, camPitchDeg).pt
-                                    drawCircle(headCol, 5.5f, hp)
+                                // Rear Spoiler Wing
+                                addLitBox(
+                                    sceneQuads, cPt(-0.255f, 0f, 0.22f), Vec3(0.042f, 0.145f, 0.014f), carHeadingDeg,
+                                    Color(0xFF0F172A), Color(0xFF020617), Color(0xFF334155),
+                                    camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x5538BDF8)
+                                )
+                                // Glass Cabin + Roofline
+                                addLitBox(
+                                    sceneQuads, cPt(-0.025f, 0f, 0.235f), Vec3(0.145f, 0.115f, 0.052f), carHeadingDeg,
+                                    Color(0xFF38BDF8), Color(0xFF0369A1), Color(0xFFBAE6FD),
+                                    camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x99E0F2FE)
+                                )
+                                // Rooftop HC-SR04 Ultrasonic Sensor Turret
+                                addLitBox(
+                                    sceneQuads, cPt(+0.05f, 0f, 0.31f), Vec3(0.032f, 0.068f, 0.026f), carHeadingDeg,
+                                    Color(0xFF10B981), Color(0xFF065F46), Color(0xFFE2E8F0),
+                                    camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x886EE7B7)
+                                )
+
+                                // Headlight Ground Beam Cones when active
+                                if (anyLedLit || isRunning || manualPlay) {
+                                    val coneCol = if (collisionTicks > 0) Color(0x44EF4444) else Color(0x33FEF08A)
+                                    addLitQuad(
+                                        sceneQuads,
+                                        cPt(+0.29f, -0.09f, 0.02f), cPt(+0.95f, -0.26f, 0.02f),
+                                        cPt(+0.95f, +0.26f, 0.02f), cPt(+0.29f, +0.09f, 0.02f),
+                                        coneCol, camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                                        applyLighting = false, depthBias = 0.05f
+                                    )
+                                }
+
+                                // Translucent 3D Ultrasonic Radar Fan Sweeps (FL, FR, RL, RR)
+                                val raySpecs = listOf(
+                                    Triple(-22f, Color(0xFF22D3EE), 8f),
+                                    Triple(+22f, Color(0xFF38BDF8), 8f),
+                                    Triple(+158f, Color(0xFFFB923C), 8f),
+                                    Triple(-158f, Color(0xFFFBBF24), 8f)
+                                )
+                                raySpecs.forEachIndexed { idx, (off, col, halfFan) ->
+                                    val dM = (sonarDistances[idx] / 100f).coerceAtMost(3.4f)
+                                    val a1 = (carHeadingDeg + off - halfFan) * (PI / 180.0)
+                                    val a2 = (carHeadingDeg + off + halfFan) * (PI / 180.0)
+                                    val origin = Vec3(carX, carY, 0.18f)
+                                    val e1 = Vec3(carX + cos(a1).toFloat() * dM, carY + sin(a1).toFloat() * dM, 0.12f)
+                                    val e2 = Vec3(carX + cos(a2).toFloat() * dM, carY + sin(a2).toFloat() * dM, 0.12f)
+                                    val sweepCol = when {
+                                        sonarDistances[idx] < 40f -> Color(0x55EF4444)
+                                        sonarDistances[idx] < 95f -> Color(0x44F59E0B)
+                                        else -> col.copy(alpha = 0.24f)
+                                    }
+                                    addLitQuad(
+                                        sceneQuads, origin, e1, e2, origin,
+                                        sweepCol, camTarget, w, h, camYawDeg, camPitchDeg, camDist,
+                                        stroke = sweepCol.copy(alpha = 0.65f), applyLighting = false, depthBias = 0.1f
+                                    )
                                 }
                             } else if (mode == ArenaVehicleMode.DRONE) {
-                                // Helipad at origin + Flying Drone at (airX, airY, altZ)
-                                drawBox3D(
-                                    center = Vec3(0f, 0f, 0.015f), halfSize = Vec3(0.45f, 0.45f, 0.015f),
-                                    rotZDeg = 0f, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                    topColor = Color(0xFF1E293B), sideColor = Color(0xFF0F172A), frontColor = Color(0xFF0F172A)
-                                )
-                                val altZ = (heliAltMeters / 18f).coerceIn(0f, 1f) * 1.25f
-                                val sh = (0.20f * (1f - altZ * 0.38f)).coerceAtLeast(0.08f)
-                                drawBox3D(
-                                    center = Vec3(airX, airY, 0.02f), halfSize = Vec3(sh, sh, 0.002f),
-                                    rotZDeg = airHeadingDeg, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                    topColor = Color(0x99000000), sideColor = Color(0x99000000), frontColor = Color(0x99000000), edgeColor = null
-                                )
-                                val radH = airHeadingDeg * (PI / 180.0)
-                                val ca = cos(radH).toFloat(); val sa = sin(radH).toFloat()
-                                fun dPt(lx: Float, ly: Float, lz: Float) = Vec3(airX + lx * ca - ly * sa, airY + lx * sa + ly * ca, altZ + lz)
-                                val motorOffsets = listOf(
-                                    Triple(+0.22f, +0.22f, Color(0xFF4ADE80) to +1f),
-                                    Triple(+0.22f, -0.22f, Color(0xFF4ADE80) to -1f),
-                                    Triple(-0.22f, +0.22f, Color(0xFFEF4444) to -1f),
-                                    Triple(-0.22f, -0.22f, Color(0xFFEF4444) to +1f)
-                                )
-                                val fcPt = project3D(dPt(0f, 0f, 0.14f), camTarget, w, h, camYawDeg, camPitchDeg).pt
-                                motorOffsets.forEach { (lx, ly, meta) ->
-                                    val mp = dPt(lx, ly, 0.14f)
-                                    val scr = project3D(mp, camTarget, w, h, camYawDeg, camPitchDeg).pt
-                                    drawLine(Color(0xFF64748B), fcPt, scr, 6f, cap = StrokeCap.Round)
-                                    val bAng = (rotorAngleDeg * meta.second) * (PI / 180.0)
-                                    val bx = cos(bAng).toFloat() * 0.15f
-                                    val by = sin(bAng).toFloat() * 0.15f
-                                    val bA = project3D(Vec3(mp.x - bx, mp.y - by, mp.z + 0.02f), camTarget, w, h, camYawDeg, camPitchDeg).pt
-                                    val bB = project3D(Vec3(mp.x + bx, mp.y + by, mp.z + 0.02f), camTarget, w, h, camYawDeg, camPitchDeg).pt
-                                    if (rotorRpm > 500f) drawCircle(Color(0x4438BDF8), 19f, scr)
-                                    drawLine(Color(0xFFE2E8F0), bA, bB, 4f, cap = StrokeCap.Round)
-                                    drawCircle(meta.first, 5f, scr)
-                                }
-                                drawBox3D(
-                                    center = dPt(0f, 0f, 0.14f), halfSize = Vec3(0.085f, 0.085f, 0.042f),
-                                    rotZDeg = airHeadingDeg + 45f, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                    topColor = Color(0xFF38BDF8), sideColor = Color(0xFF0369A1), frontColor = Color(0xFF0284C7)
-                                )
-                            } else {
-                                // Helicopter at (airX, airY, altZ) with Helipad at origin
-                                drawBox3D(
-                                    center = Vec3(0f, 0f, 0.015f), halfSize = Vec3(0.45f, 0.45f, 0.015f),
-                                    rotZDeg = 0f, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                    topColor = Color(0xFF334155), sideColor = Color(0xFF1E293B), frontColor = Color(0xFF1E293B)
-                                )
-                                val altZ = (heliAltMeters / 18f).coerceIn(0f, 1f) * 1.25f
-                                val sh = (0.19f * (1f - altZ * 0.35f)).coerceAtLeast(0.07f)
-                                drawBox3D(
-                                    center = Vec3(airX, airY, 0.02f), halfSize = Vec3(sh, sh * 0.7f, 0.002f),
-                                    rotZDeg = airHeadingDeg, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                    topColor = Color(0x99000000), sideColor = Color(0x99000000), frontColor = Color(0x99000000), edgeColor = null
+                                val altZ = (heliAltMeters / 24f).coerceIn(0f, 1f) * 2.5f
+                                val sh = (0.34f * (1f - (altZ / 3.2f) * 0.42f)).coerceAtLeast(0.14f)
+                                addLitBox(
+                                    sceneQuads, Vec3(airX, airY, 0.018f), Vec3(sh, sh, 0.004f), airHeadingDeg,
+                                    Color(0x88000000), Color(0x88000000), Color(0x88000000),
+                                    camTarget, w, h, camYawDeg, camPitchDeg, camDist, edgeColor = null, applyLighting = false
                                 )
                                 val hr = airHeadingDeg * (PI / 180.0)
                                 val ca = cos(hr).toFloat(); val sa = sin(hr).toFloat()
+                                fun dPt(lx: Float, ly: Float, lz: Float) = Vec3(airX + lx * ca - ly * sa, airY + lx * sa + ly * ca, altZ + lz)
+
+                                // Landing Skids + Camera Gimbal Dome
+                                addLitBox(sceneQuads, dPt(0f, +0.11f, 0.045f), Vec3(0.16f, 0.016f, 0.016f), airHeadingDeg, Color(0xFF94A3B8), Color(0xFF334155), Color(0xFF64748B), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                addLitBox(sceneQuads, dPt(0f, -0.11f, 0.045f), Vec3(0.16f, 0.016f, 0.016f), airHeadingDeg, Color(0xFF94A3B8), Color(0xFF334155), Color(0xFF64748B), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                addLitBox(sceneQuads, dPt(+0.08f, 0f, 0.095f), Vec3(0.055f, 0.055f, 0.045f), airHeadingDeg, Color(0xFF1E293B), Color(0xFF0F172A), Color(0xFF38BDF8), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+
+                                // Central Flight Controller Canopy
+                                addLitBox(sceneQuads, dPt(0f, 0f, 0.165f), Vec3(0.145f, 0.115f, 0.052f), airHeadingDeg, Color(0xFF38BDF8), Color(0xFF0369A1), Color(0xFF0284C7), camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x88BAE6FD))
+                                // 4 Angled X-Arms + Motor Bells
+                                listOf(Pair(+0.26f, +0.26f), Pair(+0.26f, -0.26f), Pair(-0.26f, +0.26f), Pair(-0.26f, -0.26f)).forEach { (mx, my) ->
+                                    val armAngle = airHeadingDeg + if (mx * my > 0) 45f else -45f
+                                    addLitBox(sceneQuads, dPt(mx * 0.52f, my * 0.52f, 0.165f), Vec3(0.18f, 0.020f, 0.016f), armAngle, Color(0xFF64748B), Color(0xFF1E293B), Color(0xFF334155), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                    addLitBox(sceneQuads, dPt(mx, my, 0.185f), Vec3(0.036f, 0.036f, 0.032f), airHeadingDeg, Color(0xFF94A3B8), Color(0xFF334155), Color(0xFF475569), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                }
+                            } else {
+                                // HELICOPTER Detailed 3D Model
+                                val altZ = (heliAltMeters / 24f).coerceIn(0f, 1f) * 2.5f
+                                val sh = (0.34f * (1f - (altZ / 3.2f) * 0.42f)).coerceAtLeast(0.14f)
+                                addLitBox(
+                                    sceneQuads, Vec3(airX, airY, 0.018f), Vec3(sh * 1.15f, sh * 0.65f, 0.004f), airHeadingDeg,
+                                    Color(0x88000000), Color(0x88000000), Color(0x88000000),
+                                    camTarget, w, h, camYawDeg, camPitchDeg, camDist, edgeColor = null, applyLighting = false
+                                )
+
+                                val hr = airHeadingDeg * (PI / 180.0)
+                                val ca = cos(hr).toFloat(); val sa = sin(hr).toFloat()
                                 fun hPt(lx: Float, ly: Float, lz: Float) = Vec3(airX + lx * ca - ly * sa, airY + lx * sa + ly * ca, altZ + lz)
-                                drawBox3D(
-                                    center = hPt(0f, +0.075f, 0.05f), halfSize = Vec3(0.15f, 0.015f, 0.012f),
-                                    rotZDeg = airHeadingDeg, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                    topColor = Color(0xFF94A3B8), sideColor = Color(0xFF475569), frontColor = Color(0xFF64748B)
+
+                                // Landing Skids + Cross Struts
+                                addLitBox(sceneQuads, hPt(0f, +0.135f, 0.045f), Vec3(0.28f, 0.016f, 0.015f), airHeadingDeg, Color(0xFFCBD5E1), Color(0xFF475569), Color(0xFF94A3B8), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                addLitBox(sceneQuads, hPt(0f, -0.135f, 0.045f), Vec3(0.28f, 0.016f, 0.015f), airHeadingDeg, Color(0xFFCBD5E1), Color(0xFF475569), Color(0xFF94A3B8), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                addLitBox(sceneQuads, hPt(+0.11f, +0.09f, 0.085f), Vec3(0.016f, 0.035f, 0.038f), airHeadingDeg, Color(0xFF94A3B8), Color(0xFF475569), Color(0xFF64748B), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                addLitBox(sceneQuads, hPt(+0.11f, -0.09f, 0.085f), Vec3(0.016f, 0.035f, 0.038f), airHeadingDeg, Color(0xFF94A3B8), Color(0xFF475569), Color(0xFF64748B), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                addLitBox(sceneQuads, hPt(-0.11f, +0.09f, 0.085f), Vec3(0.016f, 0.035f, 0.038f), airHeadingDeg, Color(0xFF94A3B8), Color(0xFF475569), Color(0xFF64748B), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                addLitBox(sceneQuads, hPt(-0.11f, -0.09f, 0.085f), Vec3(0.016f, 0.035f, 0.038f), airHeadingDeg, Color(0xFF94A3B8), Color(0xFF475569), Color(0xFF64748B), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+
+                                // Tapered Tail Boom + Horizontal Stabilizer + Vertical Tail Fin
+                                addLitBox(sceneQuads, hPt(-0.36f, 0f, 0.21f), Vec3(0.28f, 0.028f, 0.028f), airHeadingDeg, Color(0xFFF8FAFC), Color(0xFF94A3B8), Color(0xFFCBD5E1), camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x66FFFFFF))
+                                addLitBox(sceneQuads, hPt(-0.46f, 0f, 0.21f), Vec3(0.045f, 0.145f, 0.012f), airHeadingDeg, Color(0xFFEF4444), Color(0xFF991B1B), Color(0xFFDC2626), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                addLitBox(sceneQuads, hPt(-0.62f, 0f, 0.27f), Vec3(0.048f, 0.016f, 0.105f), airHeadingDeg, Color(0xFFEF4444), Color(0xFF991B1B), Color(0xFFDC2626), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+
+                                // Rescue Red Main Fuselage + Upper Turbine Cowling + Nose Glass Bubble Canopy
+                                addLitBox(sceneQuads, hPt(-0.02f, 0f, 0.20f), Vec3(0.22f, 0.135f, 0.105f), airHeadingDeg, Color(0xFFEF4444), Color(0xFF991B1B), Color(0xFFDC2626), camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x66FECACA))
+                                addLitBox(sceneQuads, hPt(-0.04f, 0f, 0.32f), Vec3(0.14f, 0.075f, 0.042f), airHeadingDeg, Color(0xFFF1F5F9), Color(0xFF64748B), Color(0xFF94A3B8), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                addLitBox(sceneQuads, hPt(+0.22f, 0f, 0.19f), Vec3(0.095f, 0.112f, 0.085f), airHeadingDeg, Color(0xFF7DD3FC), Color(0xFF0284C7), Color(0xFFBAE6FD), camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0xAAE0F2FE))
+                            }
+
+                            // Render all depth-sorted solid 3D faces back-to-front
+                            sceneQuads.sortedByDescending { it.avgDepth }.forEach { drawSceneQuad(it) }
+
+                            // Rotors, Wash Discs & Navigation Beacons drawn after solid bodies for clean air layering
+                            if (mode == ArenaVehicleMode.CAR) {
+                                val cr = carHeadingDeg * (PI / 180.0)
+                                val fX = cos(cr).toFloat(); val fY = sin(cr).toFloat()
+                                val rX = -fY; val rY = fX
+                                val headCol = if (anyLedLit || collisionTicks > 0) Color(0xFFFDE047) else Color(0xFFCBD5E1)
+                                listOf(+0.095f, -0.095f).forEach { dr ->
+                                    val hp = project3D(Vec3(carX + fX * 0.295f + rX * dr, carY + fY * 0.295f + rY * dr, 0.135f), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                    if (hp.valid) drawCircle(headCol, 5.5f, hp.pt)
+                                    val tp = project3D(Vec3(carX - fX * 0.29f + rX * dr, carY - fY * 0.29f + rY * dr, 0.145f), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                    if (tp.valid) drawCircle(if (holdBack || collisionTicks > 0) Color(0xFFEF4444) else Color(0xFF991B1B), 4.5f, tp.pt)
+                                }
+                            } else if (mode == ArenaVehicleMode.DRONE) {
+                                val altZ = (heliAltMeters / 24f).coerceIn(0f, 1f) * 2.5f
+                                val hr = airHeadingDeg * (PI / 180.0)
+                                val ca = cos(hr).toFloat(); val sa = sin(hr).toFloat()
+                                fun dPt(lx: Float, ly: Float, lz: Float) = Vec3(airX + lx * ca - ly * sa, airY + lx * sa + ly * ca, altZ + lz)
+                                val motorList = listOf(
+                                    Triple(+0.26f, +0.26f, Color(0xFF4ADE80) to +1f),
+                                    Triple(+0.26f, -0.26f, Color(0xFF4ADE80) to -1f),
+                                    Triple(-0.26f, +0.26f, Color(0xFFEF4444) to -1f),
+                                    Triple(-0.26f, -0.26f, Color(0xFFEF4444) to +1f)
                                 )
-                                drawBox3D(
-                                    center = hPt(0f, -0.075f, 0.05f), halfSize = Vec3(0.15f, 0.015f, 0.012f),
-                                    rotZDeg = airHeadingDeg, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                    topColor = Color(0xFF94A3B8), sideColor = Color(0xFF475569), frontColor = Color(0xFF64748B)
-                                )
-                                drawBox3D(
-                                    center = hPt(-0.22f, 0f, 0.14f), halfSize = Vec3(0.16f, 0.022f, 0.022f),
-                                    rotZDeg = airHeadingDeg, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                    topColor = Color(0xFFCBD5E1), sideColor = Color(0xFF64748B), frontColor = Color(0xFF94A3B8)
-                                )
-                                drawBox3D(
-                                    center = hPt(0.02f, 0f, 0.14f), halfSize = Vec3(0.16f, 0.09f, 0.08f),
-                                    rotZDeg = airHeadingDeg, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                    topColor = Color(0xFFEF4444), sideColor = Color(0xFF991B1B), frontColor = Color(0xFFDC2626)
-                                )
-                                drawBox3D(
-                                    center = hPt(0.16f, 0f, 0.15f), halfSize = Vec3(0.055f, 0.065f, 0.052f),
-                                    rotZDeg = airHeadingDeg, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                    topColor = Color(0xFF7DD3FC), sideColor = Color(0xFF0284C7), frontColor = Color(0xFF38BDF8)
-                                )
-                                val rMast = project3D(hPt(0.02f, 0f, 0.25f), camTarget, w, h, camYawDeg, camPitchDeg).pt
-                                val bLen = 0.44f
+                                motorList.forEach { (lx, ly, meta) ->
+                                    val mp = dPt(lx, ly, 0.225f)
+                                    val scr = project3D(mp, camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                    val bAng = (rotorAngleDeg * meta.second) * (PI / 180.0)
+                                    val bx = cos(bAng).toFloat() * 0.20f
+                                    val by = sin(bAng).toFloat() * 0.20f
+                                    if (scr.valid) {
+                                        if (rotorRpm > 400f) drawCircle(Color(0x3338BDF8), 22f, scr.pt)
+                                        drawLine3D(Vec3(mp.x - bx, mp.y - by, mp.z), Vec3(mp.x + bx, mp.y + by, mp.z), Color(0xFFE2E8F0), 4.5f, camTarget, w, h, camYawDeg, camPitchDeg, camDist, StrokeCap.Round)
+                                        drawCircle(meta.first, 5f, scr.pt)
+                                    }
+                                }
+                            } else {
+                                val altZ = (heliAltMeters / 24f).coerceIn(0f, 1f) * 2.5f
+                                val hr = airHeadingDeg * (PI / 180.0)
+                                val ca = cos(hr).toFloat(); val sa = sin(hr).toFloat()
+                                fun hPt(lx: Float, ly: Float, lz: Float) = Vec3(airX + lx * ca - ly * sa, airY + lx * sa + ly * ca, altZ + lz)
+                                val rMast = project3D(hPt(-0.02f, 0f, 0.39f), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                                if (rMast.valid && rotorRpm > 400f) {
+                                    drawCircle(Color(0x28CBD5E1), 54f * camZoom.coerceIn(0.6f, 1.5f), rMast.pt)
+                                }
+                                val bLen = 0.72f
                                 listOf(rotorAngleDeg, rotorAngleDeg + 90f).forEach { deg ->
                                     val ang = (deg + airHeadingDeg) * (PI / 180.0)
                                     val dx = cos(ang).toFloat() * bLen
                                     val dy = sin(ang).toFloat() * bLen
-                                    val a = project3D(Vec3(airX - dx, airY - dy, altZ + 0.25f), camTarget, w, h, camYawDeg, camPitchDeg).pt
-                                    val b = project3D(Vec3(airX + dx, airY + dy, altZ + 0.25f), camTarget, w, h, camYawDeg, camPitchDeg).pt
-                                    drawLine(Color(0xFFE2E8F0), a, b, 5.5f, cap = StrokeCap.Round)
+                                    drawLine3D(Vec3(airX - dx, airY - dy, altZ + 0.39f), Vec3(airX + dx, airY + dy, altZ + 0.39f), Color(0xFFE2E8F0), 5.5f, camTarget, w, h, camYawDeg, camPitchDeg, camDist, StrokeCap.Round)
                                 }
-                                drawCircle(if (anyLedLit || collisionTicks > 0) Color(0xFF4ADE80) else Color(0xFFEF4444), 6f, rMast)
+                                // Spinning Tail Rotor
+                                val tHub = hPt(-0.62f, 0.032f, 0.28f)
+                                val tAng = (rotorAngleDeg * 2.4f) * (PI / 180.0)
+                                val tx = cos(tAng).toFloat() * 0.14f
+                                val tz = sin(tAng).toFloat() * 0.14f
+                                drawLine3D(
+                                    Vec3(tHub.x - ca * tx, tHub.y - sa * tx, tHub.z - tz),
+                                    Vec3(tHub.x + ca * tx, tHub.y + sa * tx, tHub.z + tz),
+                                    Color(0xFFFDE047), 3.5f, camTarget, w, h, camYawDeg, camPitchDeg, camDist, StrokeCap.Round
+                                )
+                                if (rMast.valid) {
+                                    drawCircle(if (anyLedLit || collisionTicks > 0) Color(0xFF4ADE80) else Color(0xFFEF4444), 6f, rMast.pt)
+                                }
                             }
                         }
 
                         ArenaVehicleMode.ARM -> {
-                            drawBox3D(
-                                center = Vec3(0f, 0f, 0.06f), halfSize = Vec3(0.18f, 0.18f, 0.06f),
-                                rotZDeg = stepperAngle, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                topColor = Color(0xFF334155), sideColor = Color(0xFF1E293B), frontColor = Color(0xFF475569)
-                            )
+                            addLitBox(sceneQuads, Vec3(0f, 0f, 0.08f), Vec3(0.24f, 0.24f, 0.08f), stepperAngle, Color(0xFF475569), Color(0xFF1E293B), Color(0xFF334155), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                            sceneQuads.sortedByDescending { it.avgDepth }.forEach { drawSceneQuad(it) }
                             val a1 = ((servoAngle ?: 90f) - 90f) * 0.7f * (PI / 180.0)
                             val stR = stepperAngle * (PI / 180.0)
-                            val pBase = project3D(Vec3(0f, 0f, 0.12f), camTarget, w, h, camYawDeg, camPitchDeg).pt
-                            val jx = (sin(a1) * cos(stR)).toFloat() * 0.42f
-                            val jy = (sin(a1) * sin(stR)).toFloat() * 0.42f
-                            val jz = 0.12f + cos(a1).toFloat() * 0.42f
-                            val pJ = project3D(Vec3(jx, jy, jz), camTarget, w, h, camYawDeg, camPitchDeg).pt
-                            val ex = jx + cos(stR).toFloat() * 0.30f
-                            val ey = jy + sin(stR).toFloat() * 0.30f
-                            val ez = (jz - 0.12f).coerceAtLeast(0.05f)
-                            val pE = project3D(Vec3(ex, ey, ez), camTarget, w, h, camYawDeg, camPitchDeg).pt
-                            drawLine(Color(0xFF38BDF8), pBase, pJ, 11f, cap = StrokeCap.Round)
-                            drawLine(Color(0xFFF59E0B), pJ, pE, 8f, cap = StrokeCap.Round)
-                            drawCircle(if (anyRelayOn) Color(0xFF4ADE80) else Color(0xFFEF4444), 8f, pE)
+                            val pBase = Vec3(0f, 0f, 0.16f)
+                            val jx = (sin(a1) * cos(stR)).toFloat() * 0.62f
+                            val jy = (sin(a1) * sin(stR)).toFloat() * 0.62f
+                            val jz = 0.16f + cos(a1).toFloat() * 0.62f
+                            val ex = jx + cos(stR).toFloat() * 0.42f
+                            val ey = jy + sin(stR).toFloat() * 0.42f
+                            val ez = (jz - 0.15f).coerceAtLeast(0.06f)
+                            drawLine3D(pBase, Vec3(jx, jy, jz), Color(0xFF38BDF8), 12f, camTarget, w, h, camYawDeg, camPitchDeg, camDist, StrokeCap.Round)
+                            drawLine3D(Vec3(jx, jy, jz), Vec3(ex, ey, ez), Color(0xFFF59E0B), 9f, camTarget, w, h, camYawDeg, camPitchDeg, camDist, StrokeCap.Round)
+                            val pe = project3D(Vec3(ex, ey, ez), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                            if (pe.valid) drawCircle(if (anyRelayOn) Color(0xFF4ADE80) else Color(0xFFEF4444), 9f, pe.pt)
                         }
 
                         ArenaVehicleMode.AIR_TANK -> {
@@ -921,55 +1338,64 @@ fun MotionTestArena(
                             val level = airInput?.analogLevel ?: 0.5f
                             val kpa = level * 400f
                             val valveOpen = (servoAngle ?: 0f) > 45f
-                            drawBox3D(
-                                center = Vec3(-0.48f, 0f, 0.15f), halfSize = Vec3(0.18f, 0.16f, 0.15f),
-                                rotZDeg = 0f, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                topColor = if (anyRelayOn && isRunning) Color(0xFF22C55E) else Color(0xFF475569),
-                                sideColor = Color(0xFF1E293B), frontColor = Color(0xFF334155)
+                            addLitBox(
+                                sceneQuads, Vec3(-0.62f, 0f, 0.22f), Vec3(0.24f, 0.22f, 0.22f), 0f,
+                                if (anyRelayOn && isRunning) Color(0xFF22C55E) else Color(0xFF64748B), Color(0xFF1E293B), Color(0xFF334155),
+                                camTarget, w, h, camYawDeg, camPitchDeg, camDist
                             )
                             val fillCol = when {
                                 kpa > 240f -> Color(0xFFEF4444)
                                 kpa < 90f -> Color(0xFFFACC15)
                                 else -> Color(0xFF22C55E)
                             }
-                            val fh = (0.36f * level).coerceIn(0.04f, 0.36f)
-                            drawBox3D(
-                                center = Vec3(0.10f, 0f, fh), halfSize = Vec3(0.24f, 0.24f, fh),
-                                rotZDeg = 0f, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                topColor = fillCol, sideColor = fillCol.copy(alpha = 0.7f), frontColor = fillCol.copy(alpha = 0.85f)
+                            val fh = (0.50f * level).coerceIn(0.06f, 0.50f)
+                            addLitBox(
+                                sceneQuads, Vec3(0.14f, 0f, fh), Vec3(0.32f, 0.32f, fh), 0f,
+                                fillCol, fillCol.copy(alpha = 0.72f), fillCol.copy(alpha = 0.88f),
+                                camTarget, w, h, camYawDeg, camPitchDeg, camDist
                             )
-                            drawBox3D(
-                                center = Vec3(0.56f, 0f, 0.32f), halfSize = Vec3(0.06f, 0.06f, 0.12f),
-                                rotZDeg = if (valveOpen) 45f else 0f, camTarget = camTarget, w = w, h = h, yawDeg = camYawDeg, pitchDeg = camPitchDeg,
-                                topColor = if (valveOpen) Color(0xFFEF4444) else Color(0xFF38BDF8),
-                                sideColor = Color(0xFF0369A1), frontColor = Color(0xFF0284C7)
+                            addLitBox(
+                                sceneQuads, Vec3(0.74f, 0f, 0.44f), Vec3(0.08f, 0.08f, 0.16f), if (valveOpen) 45f else 0f,
+                                if (valveOpen) Color(0xFFEF4444) else Color(0xFF38BDF8), Color(0xFF0369A1), Color(0xFF0284C7),
+                                camTarget, w, h, camYawDeg, camPitchDeg, camDist
                             )
+                            sceneQuads.sortedByDescending { it.avgDepth }.forEach { drawSceneQuad(it) }
                         }
                     }
                 } else {
-                    // ======== 2D TOP-DOWN WIDE ARENA ========
+                    // ======== 2D TOP-DOWN 16m x 16m PROVING GROUND ========
                     fun w2x(wx: Float) = ((wx + WORLD_HALF) / (2f * WORLD_HALF)) * w
                     fun w2y(wy: Float) = ((wy + WORLD_HALF) / (2f * WORLD_HALF)) * h
-                    for (i in 1..9) {
-                        val gx = w * i / 10f
-                        val gy = h * i / 10f
-                        drawLine(Color(0xFF111C2E), Offset(gx, 0f), Offset(gx, h), 1f)
-                        drawLine(Color(0xFF111C2E), Offset(0f, gy), Offset(w, gy), 1f)
+
+                    // Roads + Helipad
+                    val roadPxW = (1.9f / (2f * WORLD_HALF)) * w
+                    val roadPxH = (1.9f / (2f * WORLD_HALF)) * h
+                    drawRect(Color(0xFF141F33), Offset(0f, h * 0.5f - roadPxH * 0.5f), Size(w, roadPxH))
+                    drawRect(Color(0xFF141F33), Offset(w * 0.5f - roadPxW * 0.5f, 0f), Size(roadPxW, h))
+                    drawCircle(Color(0xFF283548), minOf(w, h) * 0.06f, Offset(w * 0.5f, h * 0.5f))
+                    drawCircle(Color(0xFFFACC15), minOf(w, h) * 0.055f, Offset(w * 0.5f, h * 0.5f), style = Stroke(2.5f))
+
+                    for (i in 1..15) {
+                        val gx = w * i / 16f
+                        val gy = h * i / 16f
+                        drawLine(Color(0x2238BDF8), Offset(gx, 0f), Offset(gx, h), 1f)
+                        drawLine(Color(0x2238BDF8), Offset(0f, gy), Offset(w, gy), 1f)
                     }
+
                     when (mode) {
                         ArenaVehicleMode.CAR, ArenaVehicleMode.DRONE, ArenaVehicleMode.HELICOPTER -> {
-                            drawRect(Color(0xFF1E293B), Offset(w * 0.02f, h * 0.02f), Size(w * 0.96f, h * 0.96f), style = Stroke(3f))
+                            drawRect(Color(0xFF38BDF8), Offset(w * 0.015f, h * 0.015f), Size(w * 0.97f, h * 0.97f), style = Stroke(2.5f))
                             for (ob in worldObstacles) {
                                 val ox = w2x(ob.x - ob.hx)
                                 val oy = w2y(ob.y - ob.hy)
                                 val ow = (ob.hx * 2f / (2f * WORLD_HALF)) * w
                                 val oh = (ob.hy * 2f / (2f * WORLD_HALF)) * h
                                 drawRoundRect(ob.sideColor, Offset(ox, oy), Size(ow, oh), CornerRadius(6f))
-                                drawRoundRect(ob.topColor, Offset(ox, oy), Size(ow, oh), CornerRadius(6f), style = Stroke(2f))
+                                drawRoundRect(ob.accentColor, Offset(ox, oy), Size(ow, oh), CornerRadius(6f), style = Stroke(2f))
                             }
                             if (mode == ArenaVehicleMode.CAR) {
                                 val cx = w2x(carX); val cy = w2y(carY)
-                                val rayMeta = listOf(-20f to Color(0x8822D3EE), +20f to Color(0x8838BDF8), +160f to Color(0x88FB923C), -160f to Color(0x88FBBF24))
+                                val rayMeta = listOf(-22f to Color(0x8822D3EE), +22f to Color(0x8838BDF8), +158f to Color(0x88FB923C), -158f to Color(0x88FBBF24))
                                 rayMeta.forEachIndexed { idx, (off, col) ->
                                     val rad = (carHeadingDeg + off) * (PI / 180.0)
                                     val beamLen = (sonarDistances[idx] / (2f * WORLD_HALF * 100f)) * minOf(w, h)
@@ -978,29 +1404,30 @@ fun MotionTestArena(
                                     drawLine(if (sonarDistances[idx] < 45f) Color(0xFFEF4444) else col, Offset(cx, cy), Offset(ex, ey), 4f, cap = StrokeCap.Round)
                                 }
                                 rotate(degrees = carHeadingDeg, pivot = Offset(cx, cy)) {
-                                    drawRoundRect(Color(0xFF0F172A), Offset(cx - 18f, cy - 16f), Size(12f, 5f), CornerRadius(2f))
-                                    drawRoundRect(Color(0xFF0F172A), Offset(cx + 6f, cy - 16f), Size(12f, 5f), CornerRadius(2f))
-                                    drawRoundRect(Color(0xFF0F172A), Offset(cx - 18f, cy + 11f), Size(12f, 5f), CornerRadius(2f))
-                                    drawRoundRect(Color(0xFF0F172A), Offset(cx + 6f, cy + 11f), Size(12f, 5f), CornerRadius(2f))
-                                    drawRoundRect(Color(0xFF0284C7), Offset(cx - 21f, cy - 12f), Size(42f, 24f), CornerRadius(6f))
-                                    drawRoundRect(Color(0xFF38BDF8), Offset(cx - 21f, cy - 12f), Size(42f, 24f), CornerRadius(6f), style = Stroke(2f))
-                                    val hc = if (anyLedLit || collisionTicks > 0) Color(0xFFFDE047) else Color(0xFF94A3B8)
-                                    drawCircle(hc, 3.5f, Offset(cx + 18f, cy - 7f))
-                                    drawCircle(hc, 3.5f, Offset(cx + 18f, cy + 7f))
+                                    drawRoundRect(Color(0xFF0F172A), Offset(cx - 16f, cy - 14f), Size(10f, 5f), CornerRadius(2f))
+                                    drawRoundRect(Color(0xFF0F172A), Offset(cx + 6f, cy - 14f), Size(10f, 5f), CornerRadius(2f))
+                                    drawRoundRect(Color(0xFF0F172A), Offset(cx - 16f, cy + 9f), Size(10f, 5f), CornerRadius(2f))
+                                    drawRoundRect(Color(0xFF0F172A), Offset(cx + 6f, cy + 9f), Size(10f, 5f), CornerRadius(2f))
+                                    drawRoundRect(Color(0xFF0284C7), Offset(cx - 18f, cy - 10f), Size(36f, 20f), CornerRadius(5f))
+                                    drawRoundRect(Color(0xFF38BDF8), Offset(cx - 18f, cy - 10f), Size(36f, 20f), CornerRadius(5f), style = Stroke(2f))
+                                    val hc = if (anyLedLit || collisionTicks > 0) Color(0xFFFDE047) else Color(0xFFCBD5E1)
+                                    drawCircle(hc, 3f, Offset(cx + 16f, cy - 6f))
+                                    drawCircle(hc, 3f, Offset(cx + 16f, cy + 6f))
                                 }
                             } else {
                                 val cx = w2x(airX); val cy = w2y(airY)
-                                val altScale = 1f + (heliAltMeters / 18f).coerceIn(0f, 0.5f)
+                                val altScale = 1f + (heliAltMeters / 24f).coerceIn(0f, 0.5f)
                                 rotate(degrees = airHeadingDeg, pivot = Offset(cx, cy)) {
-                                    drawCircle(Color(0x3338BDF8), 28f * altScale, Offset(cx, cy))
-                                    drawRoundRect(if (mode == ArenaVehicleMode.HELICOPTER) Color(0xFFDC2626) else Color(0xFF0284C7), Offset(cx - 18f, cy - 12f), Size(36f, 24f), CornerRadius(6f))
+                                    drawCircle(Color(0x3338BDF8), 26f * altScale, Offset(cx, cy))
+                                    drawRoundRect(if (mode == ArenaVehicleMode.HELICOPTER) Color(0xFFDC2626) else Color(0xFF0284C7), Offset(cx - 16f, cy - 10f), Size(32f, 20f), CornerRadius(6f))
                                     rotate(degrees = rotorAngleDeg, pivot = Offset(cx, cy)) {
-                                        drawLine(Color(0xFFE2E8F0), Offset(cx - 26f * altScale, cy), Offset(cx + 26f * altScale, cy), 3.5f, cap = StrokeCap.Round)
-                                        drawLine(Color(0xFFE2E8F0), Offset(cx, cy - 26f * altScale), Offset(cx, cy + 26f * altScale), 3.5f, cap = StrokeCap.Round)
+                                        drawLine(Color(0xFFE2E8F0), Offset(cx - 24f * altScale, cy), Offset(cx + 24f * altScale, cy), 3.5f, cap = StrokeCap.Round)
+                                        drawLine(Color(0xFFE2E8F0), Offset(cx, cy - 24f * altScale), Offset(cx, cy + 24f * altScale), 3.5f, cap = StrokeCap.Round)
                                     }
                                 }
                             }
                         }
+
                         ArenaVehicleMode.ARM -> {
                             val baseX = w * 0.50f; val baseY = h * 0.80f
                             val ang1 = ((servoAngle ?: 90f) - 90f) * 0.7f
@@ -1010,12 +1437,13 @@ fun MotionTestArena(
                             drawLine(Color(0xFF38BDF8), Offset(baseX, baseY), Offset(jx, jy), 12f, cap = StrokeCap.Round)
                             drawCircle(if (anyRelayOn) Color(0xFF4ADE80) else Color(0xFFEF4444), 8f, Offset(jx, jy))
                         }
+
                         ArenaVehicleMode.AIR_TANK -> {
                             val airInput = diagram.parts.firstOrNull { it.type == ComponentType.AIR_PRESSURE_MPS20N }?.let { componentInputs[it.id] }
                             val level = airInput?.analogLevel ?: 0.5f
                             val kpa = level * 400f
                             val fillCol = when { kpa > 240f -> Color(0xFFEF4444); kpa < 90f -> Color(0xFFFACC15); else -> Color(0xFF22C55E) }
-                            val tankLeft = w * 0.42f; val tankTop = h * 0.24f; val tankW = w * 0.32f; val tankH = h * 0.56f
+                            val tankLeft = w * 0.38f; val tankTop = h * 0.24f; val tankW = w * 0.28f; val tankH = h * 0.56f
                             val fillH = (tankH - 12f) * level.coerceIn(0.04f, 1f)
                             drawRoundRect(Color(0xFF1E293B), Offset(tankLeft, tankTop), Size(tankW, tankH), CornerRadius(24f))
                             drawRoundRect(fillCol.copy(alpha = 0.75f), Offset(tankLeft + 6f, tankTop + tankH - 6f - fillH), Size(tankW - 12f, fillH), CornerRadius(18f))
@@ -1050,6 +1478,31 @@ fun MotionTestArena(
                     fontWeight = if (collisionBanner != null) FontWeight.Bold else FontWeight.Normal,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                 )
+            }
+
+            // Compact Camera Zoom Out / In controls (Top Right in 3D View)
+            if (is3DView) {
+                Row(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Surface(
+                        onClick = { camZoom = (camZoom - 0.18f).coerceIn(0.45f, 1.9f) },
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xCC0F172A),
+                        border = BorderStroke(1.dp, Color(0xFF475569))
+                    ) {
+                        Text("−", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                    }
+                    Surface(
+                        onClick = { camZoom = (camZoom + 0.18f).coerceIn(0.45f, 1.9f) },
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xCC0F172A),
+                        border = BorderStroke(1.dp, Color(0xFF475569))
+                    ) {
+                        Text("+", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                    }
+                }
             }
 
             // On-Screen Game Arcade Controls Overlay (Bottom-Left Drive/Steer, Bottom-Right Up/Down Altitude)
