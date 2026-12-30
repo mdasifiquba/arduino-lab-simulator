@@ -125,7 +125,7 @@ import kotlin.math.sin
 
 private enum class SimMainTab(val label: String) {
     SIMULATION("Simulation"),
-    ARENA("Test Arena"),
+    ARENA("3D View"),
     CODE("Code")
 }
 
@@ -762,25 +762,8 @@ fun SimulatorScreen(
             }
         )
 
-        // Context-aware tabs: show Test Arena for robotics, motors, air pressure & buzzer/sensor rigs
-        val hasArenaSupport = diagram.parts.any {
-            it.type in setOf(
-                ComponentType.DC_MOTOR_L298N,
-                ComponentType.DC_TT_MOTOR,
-                ComponentType.CAR_CHASSIS_4WD,
-                ComponentType.HELI_BLDC_ROTOR,
-                ComponentType.QUAD_DRONE_FC,
-                ComponentType.SERVO,
-                ComponentType.STEPPER_28BYJ48,
-                ComponentType.AIR_PRESSURE_MPS20N,
-                ComponentType.BMP180_PRESSURE,
-                ComponentType.BUZZER
-            )
-        }
-        val visibleTabs = if (hasArenaSupport) SimMainTab.entries else listOf(SimMainTab.SIMULATION, SimMainTab.CODE)
-        if (!hasArenaSupport && activeTab == SimMainTab.ARENA) {
-            activeTab = SimMainTab.SIMULATION
-        }
+        // Universal tabs: Simulation (2D) + 3D View (Bench & Vehicle/Pipeline Arenas) + Code
+        val visibleTabs = SimMainTab.entries
         val selectedTabIdx = visibleTabs.indexOf(activeTab).coerceAtLeast(0)
 
         TabRow(

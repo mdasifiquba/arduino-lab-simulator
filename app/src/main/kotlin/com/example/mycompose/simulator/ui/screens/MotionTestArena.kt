@@ -48,9 +48,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
@@ -58,9 +59,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mycompose.simulator.engine.ComponentInputState
+import com.example.mycompose.simulator.engine.ComponentOutputState
 import com.example.mycompose.simulator.engine.SimulationSnapshot
 import com.example.mycompose.simulator.model.CircuitDiagram
 import com.example.mycompose.simulator.model.ComponentType
+import com.example.mycompose.simulator.ui.components.drawHardwareComponent
 import com.example.mycompose.simulator.ui.theme.ActionBlue
 import com.example.mycompose.simulator.ui.theme.ArduinoTeal
 import com.example.mycompose.simulator.ui.theme.LocalLabPalette
@@ -70,9 +73,9 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 enum class ArenaVehicleMode(val label: String) {
+    BENCH("3D Circuit Bench"),
     CAR("RC Car / Rover"),
     DRONE("Quad Drone"),
     HELICOPTER("Helicopter"),
@@ -143,190 +146,6 @@ private val worldObstacles = listOf(
         label = "Supply Depot"
     )
 )
-
-private data class Vec3(val x: Float, val y: Float, val z: Float) {
-    operator fun plus(o: Vec3) = Vec3(x + o.x, y + o.y, z + o.z)
-    operator fun minus(o: Vec3) = Vec3(x - o.x, y - o.y, z - o.z)
-    operator fun times(s: Float) = Vec3(x * s, y * s, z * s)
-}
-
-private fun cross(a: Vec3, b: Vec3) = Vec3(
-    a.y * b.z - a.z * b.y,
-    a.z * b.x - a.x * b.z,
-    a.x * b.y - a.y * b.x
-)
-
-private fun dot(a: Vec3, b: Vec3) = a.x * b.x + a.y * b.y + a.z * b.z
-
-private fun normalize(v: Vec3): Vec3 {
-    val len = sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
-    return if (len < 1e-5f) Vec3(0f, 0f, 1f) else Vec3(v.x / len, v.y / len, v.z / len)
-}
-
-private val SUN_DIR = normalize(Vec3(0.45f, -0.58f, 0.72f))
-
-private fun shadeColor(base: Color, normal: Vec3, ambient: Float = 0.42f, diffuseStrength: Float = 0.72f): Color {
-    val n = normalize(normal)
-    val nDotL = dot(n, SUN_DIR).coerceAtLeast(0f)
-    val rim = dot(n, Vec3(-0.4f, 0.5f, 0.35f)).coerceAtLeast(0f) * 0.14f
-    val factor = (ambient + nDotL * diffuseStrength + rim).coerceIn(0.32f, 1.24f)
-    return Color(
-        red = (base.red * factor).coerceIn(0f, 1f),
-        green = (base.green * factor).coerceIn(0f, 1f),
-        blue = (base.blue * factor).coerceIn(0f, 1f),
-        alpha = base.alpha
-    )
-}
-
-private data class ProjPt(val pt: Offset, val depth: Float, val valid: Boolean)
-
-private fun project3D(
-    p: Vec3,
-    camTarget: Vec3,
-    w: Float,
-    h: Float,
-    yawDeg: Float,
-    pitchDeg: Float,
-    camDist: Float
-): ProjPt {
-    val dx = p.x - camTarget.x
-    val dy = p.y - camTarget.y
-    val dz = p.z - camTarget.z
-
-    val yr = yawDeg * (PI / 180.0)
-    val pr = pitchDeg * (PI / 180.0)
-    val cosY = cos(yr).toFloat()
-    val sinY = sin(yr).toFloat()
-    val cosP = cos(pr).toFloat()
-    val sinP = sin(pr).toFloat()
-
-    val x1 = dx * cosY - dy * sinY
-    val y1 = dx * sinY + dy * cosY
-    val z1 = dz
-
-    val yCam = y1 * cosP - z1 * sinP + camDist
-    val zCam = y1 * sinP + z1 * cosP
-
-    val valid = yCam >= 0.28f
-    val safeDepth = yCam.coerceAtLeast(0.28f)
-    val fov = minOf(w, h) * 1.15f
-    val sx = w * 0.50f + (x1 / safeDepth) * fov
-    val sy = h * 0.58f - (zCam / safeDepth) * fov
-    return ProjPt(Offset(sx, sy), safeDepth, valid)
-}
-
-private data class SceneQuad(
-    val pts: List<ProjPt>,
-    val avgDepth: Float,
-    val fill: Color,
-    val stroke: Color? = null,
-    val strokeWidth: Float = 1.2f
-)
-
-private fun DrawScope.drawSceneQuad(q: SceneQuad) {
-    if (q.pts.size < 3 || q.pts.any { !it.valid }) return
-    val path = Path().apply {
-        moveTo(q.pts[0].pt.x, q.pts[0].pt.y)
-        for (i in 1 until q.pts.size) lineTo(q.pts[i].pt.x, q.pts[i].pt.y)
-        close()
-    }
-    drawPath(path, q.fill)
-    if (q.stroke != null) drawPath(path, q.stroke, style = Stroke(q.strokeWidth))
-}
-
-private fun DrawScope.drawLine3D(
-    a: Vec3,
-    b: Vec3,
-    color: Color,
-    strokeWidth: Float,
-    camTarget: Vec3,
-    w: Float,
-    h: Float,
-    yawDeg: Float,
-    pitchDeg: Float,
-    camDist: Float,
-    cap: StrokeCap = StrokeCap.Butt
-) {
-    val pa = project3D(a, camTarget, w, h, yawDeg, pitchDeg, camDist)
-    val pb = project3D(b, camTarget, w, h, yawDeg, pitchDeg, camDist)
-    if (pa.valid && pb.valid) {
-        drawLine(color, pa.pt, pb.pt, strokeWidth, cap = cap)
-    }
-}
-
-private fun addLitQuad(
-    out: MutableList<SceneQuad>,
-    v0: Vec3,
-    v1: Vec3,
-    v2: Vec3,
-    v3: Vec3,
-    baseColor: Color,
-    camTarget: Vec3,
-    w: Float,
-    h: Float,
-    yawDeg: Float,
-    pitchDeg: Float,
-    camDist: Float,
-    stroke: Color? = null,
-    applyLighting: Boolean = true,
-    depthBias: Float = 0f
-) {
-    val p0 = project3D(v0, camTarget, w, h, yawDeg, pitchDeg, camDist)
-    val p1 = project3D(v1, camTarget, w, h, yawDeg, pitchDeg, camDist)
-    val p2 = project3D(v2, camTarget, w, h, yawDeg, pitchDeg, camDist)
-    val p3 = project3D(v3, camTarget, w, h, yawDeg, pitchDeg, camDist)
-    if (!p0.valid || !p1.valid || !p2.valid || !p3.valid) return
-
-    val fill = if (applyLighting) {
-        val n = cross(v1 - v0, v2 - v0)
-        shadeColor(baseColor, n)
-    } else {
-        baseColor
-    }
-    val avgD = ((p0.depth + p1.depth + p2.depth + p3.depth) * 0.25f) + depthBias
-    out += SceneQuad(listOf(p0, p1, p2, p3), avgD, fill, stroke)
-}
-
-private fun addLitBox(
-    out: MutableList<SceneQuad>,
-    center: Vec3,
-    halfSize: Vec3,
-    rotZDeg: Float,
-    topColor: Color,
-    sideColor: Color,
-    frontColor: Color,
-    camTarget: Vec3,
-    w: Float,
-    h: Float,
-    yawDeg: Float,
-    pitchDeg: Float,
-    camDist: Float,
-    edgeColor: Color? = Color(0x44FFFFFF),
-    applyLighting: Boolean = true,
-    depthBias: Float = 0f
-) {
-    val rad = rotZDeg * (PI / 180.0)
-    val ca = cos(rad).toFloat()
-    val sa = sin(rad).toFloat()
-    fun ltw(lx: Float, ly: Float, lz: Float) = Vec3(
-        center.x + lx * ca - ly * sa,
-        center.y + lx * sa + ly * ca,
-        center.z + lz
-    )
-
-    val hx = halfSize.x; val hy = halfSize.y; val hz = halfSize.z
-    val b0 = ltw(-hx, -hy, -hz); val b1 = ltw(+hx, -hy, -hz)
-    val b2 = ltw(+hx, +hy, -hz); val b3 = ltw(-hx, +hy, -hz)
-    val t0 = ltw(-hx, -hy, +hz); val t1 = ltw(+hx, -hy, +hz)
-    val t2 = ltw(+hx, +hy, +hz); val t3 = ltw(-hx, +hy, +hz)
-
-    // Outward winding so cross(v1 - v0, v2 - v0) points outward for accurate sun shading
-    addLitQuad(out, b0, b1, t1, t0, sideColor, camTarget, w, h, yawDeg, pitchDeg, camDist, edgeColor, applyLighting, depthBias)
-    addLitQuad(out, b1, b2, t2, t1, frontColor, camTarget, w, h, yawDeg, pitchDeg, camDist, edgeColor, applyLighting, depthBias)
-    addLitQuad(out, b2, b3, t3, t2, sideColor, camTarget, w, h, yawDeg, pitchDeg, camDist, edgeColor, applyLighting, depthBias)
-    addLitQuad(out, b3, b0, t0, t3, frontColor, camTarget, w, h, yawDeg, pitchDeg, camDist, edgeColor, applyLighting, depthBias)
-    addLitQuad(out, t0, t1, t2, t3, topColor, camTarget, w, h, yawDeg, pitchDeg, camDist, edgeColor, applyLighting, depthBias)
-}
 
 private fun addObstacleWithDetails(
     out: MutableList<SceneQuad>,
@@ -552,8 +371,7 @@ fun MotionTestArena(
             } -> ArenaVehicleMode.CAR
             hasPressureRig -> ArenaVehicleMode.AIR_TANK
             diagram.parts.any { it.type == ComponentType.STEPPER_28BYJ48 } -> ArenaVehicleMode.ARM
-            diagram.parts.any { it.type == ComponentType.SERVO } -> ArenaVehicleMode.HELICOPTER
-            else -> ArenaVehicleMode.CAR
+            else -> ArenaVehicleMode.BENCH
         }
     }
     var mode by remember(defaultMode) { mutableStateOf(defaultMode) }
@@ -847,7 +665,10 @@ fun MotionTestArena(
                     onProximityBeep(if (ringBuzzer && (beepPhaseTick / 4) % 2 == 0) 1180 else 0)
                 }
 
-                ArenaVehicleMode.ARM -> onProximityBeep(0)
+                ArenaVehicleMode.ARM, ArenaVehicleMode.BENCH -> {
+                    if (isRunning) pumpPhase = (pumpPhase + 0.16f) % (2f * PI.toFloat())
+                    onProximityBeep(0)
+                }
             }
             delay(33L)
         }
@@ -934,7 +755,7 @@ fun MotionTestArena(
             }
         }
 
-        // Context-aware Vehicle Mode Switcher
+        // Context-aware Mode Switcher (3D Circuit Bench is ALWAYS available alongside dynamic modes!)
         val matchedModes = remember(diagram.parts) {
             buildList {
                 if (diagram.parts.any { it.type == ComponentType.QUAD_DRONE_FC }) add(ArenaVehicleMode.DRONE)
@@ -946,22 +767,9 @@ fun MotionTestArena(
                 if (hasPressureRig || diagram.parts.any { it.type == ComponentType.BUZZER }) add(ArenaVehicleMode.AIR_TANK)
                 if (diagram.parts.any { it.type == ComponentType.STEPPER_28BYJ48 || it.type == ComponentType.SERVO }) {
                     add(ArenaVehicleMode.ARM)
-                    if (diagram.parts.none {
-                            it.type in setOf(
-                                ComponentType.DC_MOTOR_L298N,
-                                ComponentType.DC_TT_MOTOR,
-                                ComponentType.CAR_CHASSIS_4WD,
-                                ComponentType.AIR_PRESSURE_MPS20N,
-                                ComponentType.BMP180_PRESSURE,
-                                ComponentType.QUAD_DRONE_FC,
-                                ComponentType.HELI_BLDC_ROTOR
-                            )
-                        }
-                    ) {
-                        add(ArenaVehicleMode.HELICOPTER)
-                    }
                 }
-            }.distinct().ifEmpty { ArenaVehicleMode.entries }
+                add(ArenaVehicleMode.BENCH)
+            }.distinct()
         }
         Row(
             modifier = Modifier
@@ -1009,9 +817,10 @@ fun MotionTestArena(
                     ArenaVehicleMode.CAR -> 3.85f
                     ArenaVehicleMode.HELICOPTER, ArenaVehicleMode.DRONE -> 4.10f
                     ArenaVehicleMode.AIR_TANK -> 2.45f
+                    ArenaVehicleMode.BENCH -> 2.55f
                     else -> 2.85f
                 }
-                val camDist = (baseDist / camZoom).coerceIn(1.5f, 9.5f)
+                val camDist = (baseDist / camZoom).coerceIn(1.4f, 9.5f)
                 val camTarget = when (mode) {
                     ArenaVehicleMode.CAR -> Vec3(carX * 0.85f, carY * 0.85f, 0.14f)
                     ArenaVehicleMode.HELICOPTER, ArenaVehicleMode.DRONE -> Vec3(
@@ -1020,6 +829,7 @@ fun MotionTestArena(
                         ((heliAltMeters / 24f) * 2.5f).coerceIn(0f, 2.5f) * 0.55f + 0.15f
                     )
                     ArenaVehicleMode.AIR_TANK -> Vec3(0f, 0f, 0.34f)
+                    ArenaVehicleMode.BENCH -> Vec3(0f, 0f, 0.06f)
                     else -> Vec3(0f, 0f, 0.12f)
                 }
 
@@ -1637,6 +1447,22 @@ fun MotionTestArena(
                                 }
                             }
                         }
+
+                        ArenaVehicleMode.BENCH -> {
+                            renderCircuit3DWorkbench(
+                                diagram = diagram,
+                                snapshot = snapshot,
+                                componentInputs = componentInputs,
+                                isRunning = isRunning,
+                                animPhase = pumpPhase,
+                                camTarget = camTarget,
+                                w = w,
+                                h = h,
+                                yawDeg = camYawDeg,
+                                pitchDeg = camPitchDeg,
+                                camDist = camDist
+                            )
+                        }
                     }
                 } else {
                     // ======== 2D TOP-DOWN 16m x 16m PROVING GROUND ========
@@ -1757,6 +1583,42 @@ fun MotionTestArena(
                                 drawCircle(Color(0xFFEF4444), 10f, Offset(w * 0.70f, pipeY + 72f))
                             }
                         }
+                        ArenaVehicleMode.BENCH -> {
+                            if (diagram.parts.isNotEmpty()) {
+                                val minX = diagram.parts.minOf { it.x } - 20f
+                                val minY = diagram.parts.minOf { it.y } - 20f
+                                val maxX = diagram.parts.maxOf { it.x + it.type.defaultWidth } + 20f
+                                val maxY = diagram.parts.maxOf { it.y + it.type.defaultHeight } + 20f
+                                val cw = (maxX - minX).coerceAtLeast(100f)
+                                val ch = (maxY - minY).coerceAtLeast(100f)
+                                val s = minOf(w / cw, h / ch) * 0.88f
+                                val dx = (w - cw * s) * 0.5f - minX * s
+                                val dy = (h - ch * s) * 0.5f - minY * s
+                                translate(dx, dy) {
+                                    scale(s, s, Offset.Zero) {
+                                        for (part in diagram.parts) {
+                                            translate(part.x, part.y) {
+                                                drawHardwareComponent(
+                                                    component = part,
+                                                    output = snapshot.outputs[part.id] ?: ComponentOutputState(),
+                                                    input = componentInputs[part.id] ?: ComponentInputState(),
+                                                    builtinLed = snapshot.boardBuiltinLed,
+                                                    isSelected = false,
+                                                    showPins = true
+                                                )
+                                            }
+                                        }
+                                        val pm = diagram.parts.associateBy { it.id }
+                                        diagram.wires.forEachIndexed { idx, wConn ->
+                                            val p1 = pm[wConn.fromPartId]?.pinWorldPos(wConn.fromPin) ?: return@forEachIndexed
+                                            val p2 = pm[wConn.toPartId]?.pinWorldPos(wConn.toPin) ?: return@forEachIndexed
+                                            val path = buildOrthogonalWirePath(p1.first, p1.second, p2.first, p2.second, idx)
+                                            drawPath(path, wireColorFromName(wConn.colorName), style = Stroke(width = 2.6f, cap = StrokeCap.Round))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1773,6 +1635,7 @@ fun MotionTestArena(
                     mode == ArenaVehicleMode.DRONE -> "Quad: ${(heliThrottlePct * 100).roundToInt()}% • ${rotorRpm.roundToInt()} RPM • Alt:${"%.1f".format(heliAltMeters)}m"
                     mode == ArenaVehicleMode.HELICOPTER -> "Heli: ${(heliThrottlePct * 100).roundToInt()}% • ${rotorRpm.roundToInt()} RPM • Alt:${"%.1f".format(heliAltMeters)}m"
                     mode == ArenaVehicleMode.ARM -> "Servo: ${(servoAngle ?: 90f).roundToInt()}° • Stepper: ${stepperAngle.roundToInt()}°"
+                    mode == ArenaVehicleMode.BENCH -> "3D Bench • ${diagram.parts.size} Parts • ${diagram.wires.size} Wires • ${if (isRunning) "LIVE" else "Stopped"}"
                     else -> {
                         val lvl = pressurePart?.let { componentInputs[it.id]?.analogLevel } ?: 0.5f
                         val maxKpa = if (pressurePart?.type == ComponentType.POTENTIOMETER) 450f else 400f
@@ -1832,6 +1695,93 @@ fun MotionTestArena(
                         HoldControlPadButton("▼") { holdBack = it }
                     }
                     HoldControlPadButton("▶") { holdRight = it }
+                }
+            }
+
+            // Compact Interactive Controls inside 3D Circuit Bench (Buttons, Pots, Switches, Ultrasonic)
+            if (mode == ArenaVehicleMode.BENCH && onUpdatePartInput != null) {
+                val benchControls = diagram.parts.filter {
+                    it.type in setOf(
+                        ComponentType.PUSHBUTTON,
+                        ComponentType.TOUCH_TTP223,
+                        ComponentType.SLIDE_SWITCH,
+                        ComponentType.POTENTIOMETER,
+                        ComponentType.ULTRASONIC_HCSR04,
+                        ComponentType.LDR_SENSOR,
+                        ComponentType.AIR_PRESSURE_MPS20N
+                    )
+                }.take(3)
+                if (benchControls.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(8.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        benchControls.forEach { part ->
+                            val st = componentInputs[part.id] ?: ComponentInputState()
+                            when (part.type) {
+                                ComponentType.PUSHBUTTON, ComponentType.TOUCH_TTP223, ComponentType.SLIDE_SWITCH -> {
+                                    val active = if (part.type == ComponentType.SLIDE_SWITCH) st.switchOn else st.pressed
+                                    Surface(
+                                        onClick = {
+                                            onUpdatePartInput(
+                                                part.id,
+                                                if (part.type == ComponentType.SLIDE_SWITCH) st.copy(switchOn = !st.switchOn)
+                                                else st.copy(pressed = !st.pressed)
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (active) Color(0xFF10B981) else Color(0xDD0F172A),
+                                        border = BorderStroke(1.dp, if (active) Color(0xFF34D399) else Color(0xFF475569))
+                                    ) {
+                                        Text(
+                                            text = "${part.type.displayName.take(8)}: ${if (active) "ON" else "OFF"}",
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                                ComponentType.ULTRASONIC_HCSR04 -> {
+                                    Surface(
+                                        color = Color(0xDD0F172A),
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, Color(0xFF334155))
+                                    ) {
+                                        Column(modifier = Modifier.width(120.dp).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                                            Text("Dist: ${st.distanceCm.roundToInt()}cm", color = Color(0xFF38BDF8), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                            Slider(
+                                                value = st.distanceCm,
+                                                onValueChange = { onUpdatePartInput(part.id, st.copy(distanceCm = it)) },
+                                                valueRange = 5f..250f,
+                                                modifier = Modifier.height(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                else -> {
+                                    Surface(
+                                        color = Color(0xDD0F172A),
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, Color(0xFF334155))
+                                    ) {
+                                        Column(modifier = Modifier.width(115.dp).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                                            Text("Val: ${(st.analogLevel * 100).roundToInt()}%", color = Color(0xFF2DD4BF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                            Slider(
+                                                value = st.analogLevel,
+                                                onValueChange = { onUpdatePartInput(part.id, st.copy(analogLevel = it)) },
+                                                modifier = Modifier.height(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
