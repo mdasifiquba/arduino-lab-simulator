@@ -616,6 +616,10 @@ fun MotionTestArena(
         ?.let { snapshot.outputs[it.id]?.stepperAngle } ?: 0f
     val anyRelayOn = diagram.parts.filter { it.type == ComponentType.RELAY_MODULE }
         .any { snapshot.outputs[it.id]?.relayActive == true }
+    val anyLedLit = diagram.parts.any {
+        val out = snapshot.outputs[it.id]
+        (out?.ledBrightness ?: 0f) > 0.3f || (out?.rgbRed ?: 0f) > 0.3f
+    } || snapshot.boardBuiltinLed
     val anyBuzzerActive = isRunning && (
         snapshot.outputs.values.any { it.buzzerActive } ||
             (snapshot.pinVoltages["8"] ?: 0f) > 1.5f ||
