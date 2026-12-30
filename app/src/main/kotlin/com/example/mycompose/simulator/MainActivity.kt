@@ -6,17 +6,32 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -26,7 +41,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -250,47 +268,132 @@ private fun ArduinoLabApp(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = p.bgTop,
                 bottomBar = {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Box(
+                    Surface(
+                        color = p.dockBg,
+                        shadowElevation = 12.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(1.5.dp)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            p.accentCyan.copy(alpha = 0.55f),
-                                            p.accentTeal.copy(alpha = 0.55f),
-                                            Color.Transparent
+                                .navigationBarsPadding()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(1.5.dp)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                p.accentCyan.copy(alpha = 0.65f),
+                                                p.accentTeal.copy(alpha = 0.65f),
+                                                p.accentPurple.copy(alpha = 0.55f),
+                                                Color.Transparent
+                                            )
                                         )
                                     )
-                                )
-                        )
-                        NavigationBar(containerColor = p.dockBg, tonalElevation = 8.dp) {
-                            BottomNavDest.entries.forEach { dest ->
-                                val selected = bottomTab == dest
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { bottomTab = dest },
-                                    icon = {
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BottomNavDest.entries.forEach { dest ->
+                                    val selected = bottomTab == dest
+                                    val tabAccent = when (dest) {
+                                        BottomNavDest.CONTENTS -> p.accentTeal
+                                        BottomNavDest.IDE -> p.accentCyan
+                                        BottomNavDest.SAVED -> p.accentPurple
+                                        BottomNavDest.PARTS -> Color(0xFFF59E0B)
+                                    }
+                                    val bgCol by animateColorAsState(
+                                        targetValue = if (selected) tabAccent.copy(alpha = if (p.isDark) 0.22f else 0.16f) else Color.Transparent,
+                                        animationSpec = tween(220),
+                                        label = "navBg"
+                                    )
+                                    val borderCol by animateColorAsState(
+                                        targetValue = if (selected) tabAccent else Color.Transparent,
+                                        animationSpec = tween(220),
+                                        label = "navBorder"
+                                    )
+                                    val contentCol by animateColorAsState(
+                                        targetValue = if (selected) tabAccent else p.textSecondary,
+                                        animationSpec = tween(220),
+                                        label = "navContent"
+                                    )
+                                    val itemScale by animateFloatAsState(
+                                        targetValue = if (selected) 1.05f else 0.96f,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            stiffness = Spring.StiffnessMedium
+                                        ),
+                                        label = "navScale"
+                                    )
+                                    val barWidth by animateDpAsState(
+                                        targetValue = if (selected) 28.dp else 0.dp,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        ),
+                                        label = "navBarW"
+                                    )
+                                    val borderWidth by animateDpAsState(
+                                        targetValue = if (selected) 1.8.dp else 0.dp,
+                                        animationSpec = tween(200),
+                                        label = "navBorderW"
+                                    )
+                                    val interaction = remember { MutableInteractionSource() }
+
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .scale(itemScale)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(bgCol, RoundedCornerShape(14.dp))
+                                            .then(
+                                                if (borderWidth > 0.1.dp) {
+                                                    Modifier.border(
+                                                        BorderStroke(borderWidth, borderCol),
+                                                        RoundedCornerShape(14.dp)
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
+                                            .clickable(
+                                                interactionSource = interaction,
+                                                indication = null,
+                                                onClick = { bottomTab = dest }
+                                            )
+                                            .padding(vertical = 6.dp, horizontal = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(barWidth)
+                                                .height(3.dp)
+                                                .clip(CircleShape)
+                                                .background(if (selected) tabAccent else Color.Transparent)
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
                                         AppIcon(
                                             type = dest.icon,
-                                            tint = if (selected) p.accentTeal else p.textSecondary,
-                                            size = 21.dp
+                                            tint = contentCol,
+                                            size = if (selected) 22.dp else 20.dp
                                         )
-                                    },
-                                    label = {
+                                        Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = dest.label,
                                             fontSize = 11.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (selected) p.accentTeal else p.textSecondary
+                                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                                            color = contentCol,
+                                            maxLines = 1
                                         )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        indicatorColor = p.chipFillActive.copy(alpha = 0.90f)
-                                    )
-                                )
+                                    }
+                                }
                             }
                         }
                     }
