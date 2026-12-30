@@ -768,7 +768,7 @@ fun SimulatorScreen(
             }
         )
 
-        // Context-aware tabs: show Test Arena only when actuators/vehicles/pressure tank are in circuit
+        // Context-aware tabs: show Test Arena for robotics, motors, air pressure & buzzer/sensor rigs
         val hasArenaSupport = diagram.parts.any {
             it.type in setOf(
                 ComponentType.DC_MOTOR_L298N,
@@ -778,7 +778,9 @@ fun SimulatorScreen(
                 ComponentType.QUAD_DRONE_FC,
                 ComponentType.SERVO,
                 ComponentType.STEPPER_28BYJ48,
-                ComponentType.AIR_PRESSURE_MPS20N
+                ComponentType.AIR_PRESSURE_MPS20N,
+                ComponentType.BMP180_PRESSURE,
+                ComponentType.BUZZER
             )
         }
         val visibleTabs = if (hasArenaSupport) SimMainTab.entries else listOf(SimMainTab.SIMULATION, SimMainTab.CODE)
@@ -847,6 +849,9 @@ fun SimulatorScreen(
                         val cur = componentInputs[partId] ?: ComponentInputState()
                         componentInputs[partId] = cur.copy(distanceCm = distCm)
                     }
+                },
+                onUpdatePartInput = { partId, nextState ->
+                    componentInputs[partId] = nextState
                 },
                 onProximityBeep = { hz -> arenaBeepHz = hz },
                 onStartSim = { startSimulation() },

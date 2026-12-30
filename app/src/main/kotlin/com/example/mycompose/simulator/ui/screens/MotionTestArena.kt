@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +26,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -510,14 +513,34 @@ fun MotionTestArena(
     isRunning: Boolean,
     componentInputs: Map<String, ComponentInputState>,
     onFeedbackUltrasonic: (Map<String, Float>) -> Unit,
+    onUpdatePartInput: ((String, ComponentInputState) -> Unit)? = null,
     onProximityBeep: (Int) -> Unit = {},
     onStartSim: () -> Unit,
     onStopSim: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val hasPressureRig = remember(diagram.parts) {
+        diagram.parts.any {
+            it.type == ComponentType.AIR_PRESSURE_MPS20N ||
+                it.type == ComponentType.BMP180_PRESSURE
+        } || (
+            diagram.parts.any { it.type == ComponentType.POTENTIOMETER } &&
+                diagram.parts.any {
+                    it.type == ComponentType.BUZZER ||
+                        it.type == ComponentType.OLED_SSD1306 ||
+                        it.type == ComponentType.TFT_ILI9341 ||
+                        it.type == ComponentType.RELAY_MODULE
+                }
+            )
+    }
+    val pressurePart = remember(diagram.parts) {
+        diagram.parts.firstOrNull { it.type == ComponentType.AIR_PRESSURE_MPS20N }
+            ?: diagram.parts.firstOrNull { it.type == ComponentType.BMP180_PRESSURE }
+            ?: diagram.parts.firstOrNull { it.type == ComponentType.POTENTIOMETER }
+    }
     val defaultMode = remember(diagram.parts) {
         when {
-            diagram.parts.any { it.type == ComponentType.AIR_PRESSURE_MPS20N } -> ArenaVehicleMode.AIR_TANK
+            diagram.parts.any { it.type == ComponentType.AIR_PRESSURE_MPS20N || it.type == ComponentType.BMP180_PRESSURE } -> ArenaVehicleMode.AIR_TANK
             diagram.parts.any { it.type == ComponentType.QUAD_DRONE_FC } -> ArenaVehicleMode.DRONE
             diagram.parts.any { it.type == ComponentType.HELI_BLDC_ROTOR } -> ArenaVehicleMode.HELICOPTER
             diagram.parts.any {
@@ -525,6 +548,7 @@ fun MotionTestArena(
                     it.type == ComponentType.DC_TT_MOTOR ||
                     it.type == ComponentType.CAR_CHASSIS_4WD
             } -> ArenaVehicleMode.CAR
+            hasPressureRig -> ArenaVehicleMode.AIR_TANK
             diagram.parts.any { it.type == ComponentType.STEPPER_28BYJ48 } -> ArenaVehicleMode.ARM
             diagram.parts.any { it.type == ComponentType.SERVO } -> ArenaVehicleMode.HELICOPTER
             else -> ArenaVehicleMode.CAR
@@ -592,10 +616,11 @@ fun MotionTestArena(
         ?.let { snapshot.outputs[it.id]?.stepperAngle } ?: 0f
     val anyRelayOn = diagram.parts.filter { it.type == ComponentType.RELAY_MODULE }
         .any { snapshot.outputs[it.id]?.relayActive == true }
-    val anyLedLit = diagram.parts.any {
-        val out = snapshot.outputs[it.id]
-        (out?.ledBrightness ?: 0f) > 0.3f || (out?.rgbRed ?: 0f) > 0.3f
-    } || snapshot.boardBuiltinLed
+    val anyBuzzerActive = isRunning && (
+        snapshot.outputs.values.any { it.buzzerActive } ||
+            (snapshot.pinVoltages["8"] ?: 0f) > 1.5f ||
+            (snapshot.pinVoltages["9"] ?: 0f) > 1.5f
+        )
 
     val motorRpm = when {
         chassisOut != null && abs(chassisOut.motorRpm) > 0.01f -> chassisOut.motorRpm
@@ -797,7 +822,9 @@ fun MotionTestArena(
                 }
 
                 ArenaVehicleMode.AIR_TANK -> {
-                    if (isRunning && anyRelayOn) pumpPhase = (pumpPhase + 0.25f) % (2f * PI.toFloat())
+                    if (isRunning) {
+                        pumpPhase = (pumpPhase + if (anyRelayOn || anyBuzzerActive) 0.28f else 0.14f) % (2f * PI.toFloat())
+                    }
                     onProximityBeep(0)
                 }
 
@@ -895,7 +922,7 @@ fun MotionTestArena(
                         it.type in setOf(ComponentType.DC_MOTOR_L298N, ComponentType.DC_TT_MOTOR, ComponentType.CAR_CHASSIS_4WD)
                     }
                 ) add(ArenaVehicleMode.CAR)
-                if (diagram.parts.any { it.type == ComponentType.AIR_PRESSURE_MPS20N }) add(ArenaVehicleMode.AIR_TANK)
+                if (hasPressureRig || diagram.parts.any { it.type == ComponentType.BUZZER }) add(ArenaVehicleMode.AIR_TANK)
                 if (diagram.parts.any { it.type == ComponentType.STEPPER_28BYJ48 || it.type == ComponentType.SERVO }) {
                     add(ArenaVehicleMode.ARM)
                     if (diagram.parts.none {
@@ -904,6 +931,7 @@ fun MotionTestArena(
                                 ComponentType.DC_TT_MOTOR,
                                 ComponentType.CAR_CHASSIS_4WD,
                                 ComponentType.AIR_PRESSURE_MPS20N,
+                                ComponentType.BMP180_PRESSURE,
                                 ComponentType.QUAD_DRONE_FC,
                                 ComponentType.HELI_BLDC_ROTOR
                             )
@@ -1334,32 +1362,106 @@ fun MotionTestArena(
                         }
 
                         ArenaVehicleMode.AIR_TANK -> {
-                            val airInput = diagram.parts.firstOrNull { it.type == ComponentType.AIR_PRESSURE_MPS20N }?.let { componentInputs[it.id] }
+                            val airInput = pressurePart?.let { componentInputs[it.id] }
                             val level = airInput?.analogLevel ?: 0.5f
-                            val kpa = level * 400f
-                            val valveOpen = (servoAngle ?: 0f) > 45f
+                            val maxKpa = if (pressurePart?.type == ComponentType.POTENTIOMETER) 450f else 400f
+                            val kpa = level * maxKpa
+                            val valveOpen = (servoAngle ?: 0f) > 45f || (airInput?.airLeak == true)
+                            val alarmHot = anyBuzzerActive || anyLedLit || kpa < 180f && pressurePart?.type == ComponentType.POTENTIOMETER || kpa > 240f
+
+                            // Industrial 3D Pneumatic Lab Deck Platform
                             addLitBox(
-                                sceneQuads, Vec3(-0.62f, 0f, 0.22f), Vec3(0.24f, 0.22f, 0.22f), 0f,
-                                if (anyRelayOn && isRunning) Color(0xFF22C55E) else Color(0xFF64748B), Color(0xFF1E293B), Color(0xFF334155),
+                                sceneQuads, Vec3(0f, 0f, 0.03f), Vec3(1.25f, 0.65f, 0.03f), 0f,
+                                Color(0xFF1E293B), Color(0xFF0F172A), Color(0xFF334155),
+                                camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x5538BDF8)
+                            )
+                            // Steel Feed Manifold Pipe connecting Compressor -> Tank -> Valve
+                            addLitBox(
+                                sceneQuads, Vec3(-0.08f, 0f, 0.24f), Vec3(0.68f, 0.045f, 0.045f), 0f,
+                                Color(0xFF94A3B8), Color(0xFF475569), Color(0xFF64748B),
+                                camTarget, w, h, camYawDeg, camPitchDeg, camDist
+                            )
+                            // Compressor Motor Unit (Left) + Cooling Fin Cap + Pump LED
+                            addLitBox(
+                                sceneQuads, Vec3(-0.76f, 0f, 0.28f), Vec3(0.26f, 0.24f, 0.22f), 0f,
+                                Color(0xFF475569), Color(0xFF1E293B), Color(0xFF334155),
+                                camTarget, w, h, camYawDeg, camPitchDeg, camDist
+                            )
+                            addLitBox(
+                                sceneQuads, Vec3(-0.76f, 0f, 0.54f), Vec3(0.11f, 0.11f, 0.05f), (pumpPhase * 57f) % 360f,
+                                if (anyRelayOn && isRunning) Color(0xFF22C55E) else Color(0xFF64748B), Color(0xFF065F46), Color(0xFF10B981),
+                                camTarget, w, h, camYawDeg, camPitchDeg, camDist
+                            )
+                            // Pressure Tank Steel Frame Caps & 4 Corner Columns
+                            addLitBox(
+                                sceneQuads, Vec3(0.05f, 0f, 0.08f), Vec3(0.36f, 0.36f, 0.03f), 0f,
+                                Color(0xFF64748B), Color(0xFF334155), Color(0xFF475569),
+                                camTarget, w, h, camYawDeg, camPitchDeg, camDist
+                            )
+                            addLitBox(
+                                sceneQuads, Vec3(0.05f, 0f, 0.88f), Vec3(0.36f, 0.36f, 0.03f), 0f,
+                                Color(0xFF94A3B8), Color(0xFF334155), Color(0xFF475569),
                                 camTarget, w, h, camYawDeg, camPitchDeg, camDist
                             )
                             val fillCol = when {
                                 kpa > 240f -> Color(0xFFEF4444)
-                                kpa < 90f -> Color(0xFFFACC15)
+                                kpa < 180f -> Color(0xFFFACC15)
                                 else -> Color(0xFF22C55E)
                             }
-                            val fh = (0.50f * level).coerceIn(0.06f, 0.50f)
+                            val fh = (0.37f * level).coerceIn(0.05f, 0.37f)
                             addLitBox(
-                                sceneQuads, Vec3(0.14f, 0f, fh), Vec3(0.32f, 0.32f, fh), 0f,
-                                fillCol, fillCol.copy(alpha = 0.72f), fillCol.copy(alpha = 0.88f),
-                                camTarget, w, h, camYawDeg, camPitchDeg, camDist
+                                sceneQuads, Vec3(0.05f, 0f, 0.11f + fh), Vec3(0.28f, 0.28f, fh), 0f,
+                                fillCol, fillCol.copy(alpha = 0.78f), fillCol.copy(alpha = 0.90f),
+                                camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x66FFFFFF)
                             )
+                            // Analog Pressure Gauge Housing mounted on Top Cap
                             addLitBox(
-                                sceneQuads, Vec3(0.74f, 0f, 0.44f), Vec3(0.08f, 0.08f, 0.16f), if (valveOpen) 45f else 0f,
+                                sceneQuads, Vec3(0.05f, -0.22f, 0.98f), Vec3(0.11f, 0.04f, 0.11f), 0f,
+                                Color(0xFFE2E8F0), Color(0xFF334155), Color(0xFFF8FAFC),
+                                camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0xFF38BDF8)
+                            )
+                            // Relief Servo Valve Assembly (Right)
+                            addLitBox(
+                                sceneQuads, Vec3(0.68f, 0f, 0.34f), Vec3(0.11f, 0.11f, 0.18f), if (valveOpen) 45f else 0f,
                                 if (valveOpen) Color(0xFFEF4444) else Color(0xFF38BDF8), Color(0xFF0369A1), Color(0xFF0284C7),
                                 camTarget, w, h, camYawDeg, camPitchDeg, camDist
                             )
+                            // Piezo Buzzer Alarm Tower & Red Beacon Dome
+                            addLitBox(
+                                sceneQuads, Vec3(0.95f, +0.26f, 0.22f), Vec3(0.10f, 0.10f, 0.16f), 0f,
+                                if (alarmHot) Color(0xFFEF4444) else Color(0xFF475569), Color(0xFF1E293B), Color(0xFF7F1D1D),
+                                camTarget, w, h, camYawDeg, camPitchDeg, camDist, Color(0x66FCA5A5)
+                            )
                             sceneQuads.sortedByDescending { it.avgDepth }.forEach { drawSceneQuad(it) }
+
+                            // 3D Gauge Needle, Air Exhaust Streaks & Pulsing Buzzer Acoustic Rings
+                            val gCenter = project3D(Vec3(0.05f, -0.27f, 0.98f), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                            if (gCenter.valid) {
+                                val dialAng = (-135f + level * 270f) * (PI / 180.0)
+                                drawCircle(Color(0xFF0F172A), 16f, gCenter.pt)
+                                drawCircle(fillCol, 16f, gCenter.pt, style = Stroke(2.2f))
+                                drawLine(
+                                    Color(0xFFEF4444),
+                                    gCenter.pt,
+                                    Offset(gCenter.pt.x + sin(dialAng).toFloat() * 12f, gCenter.pt.y - cos(dialAng).toFloat() * 12f),
+                                    2.5f,
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                            if (valveOpen && isRunning) {
+                                val jetOff = (sin(pumpPhase) * 0.08f)
+                                drawLine3D(Vec3(0.76f, 0f, 0.42f), Vec3(1.12f + jetOff, 0.06f, 0.56f), Color(0x9938BDF8), 4f, camTarget, w, h, camYawDeg, camPitchDeg, camDist, StrokeCap.Round)
+                                drawLine3D(Vec3(0.76f, 0f, 0.36f), Vec3(1.18f - jetOff, -0.06f, 0.42f), Color(0x997DD3FC), 3.5f, camTarget, w, h, camYawDeg, camPitchDeg, camDist, StrokeCap.Round)
+                            }
+                            val buzzerPt = project3D(Vec3(0.95f, +0.26f, 0.42f), camTarget, w, h, camYawDeg, camPitchDeg, camDist)
+                            if (buzzerPt.valid) {
+                                drawCircle(if (alarmHot) Color(0xFFEF4444) else Color(0xFF64748B), 8f, buzzerPt.pt)
+                                if (anyBuzzerActive || (isRunning && anyLedLit)) {
+                                    val pulseR = 14f + abs(sin(pumpPhase * 2f)) * 18f
+                                    drawCircle(Color(0xAAEF4444), pulseR, buzzerPt.pt, style = Stroke(2.5f))
+                                    drawCircle(Color(0x77FDE047), pulseR + 9f, buzzerPt.pt, style = Stroke(1.8f))
+                                }
+                            }
                         }
                     }
                 } else {
@@ -1439,15 +1541,19 @@ fun MotionTestArena(
                         }
 
                         ArenaVehicleMode.AIR_TANK -> {
-                            val airInput = diagram.parts.firstOrNull { it.type == ComponentType.AIR_PRESSURE_MPS20N }?.let { componentInputs[it.id] }
+                            val airInput = pressurePart?.let { componentInputs[it.id] }
                             val level = airInput?.analogLevel ?: 0.5f
-                            val kpa = level * 400f
-                            val fillCol = when { kpa > 240f -> Color(0xFFEF4444); kpa < 90f -> Color(0xFFFACC15); else -> Color(0xFF22C55E) }
+                            val maxKpa = if (pressurePart?.type == ComponentType.POTENTIOMETER) 450f else 400f
+                            val kpa = level * maxKpa
+                            val fillCol = when { kpa > 240f -> Color(0xFFEF4444); kpa < 180f -> Color(0xFFFACC15); else -> Color(0xFF22C55E) }
                             val tankLeft = w * 0.38f; val tankTop = h * 0.24f; val tankW = w * 0.28f; val tankH = h * 0.56f
                             val fillH = (tankH - 12f) * level.coerceIn(0.04f, 1f)
                             drawRoundRect(Color(0xFF1E293B), Offset(tankLeft, tankTop), Size(tankW, tankH), CornerRadius(24f))
                             drawRoundRect(fillCol.copy(alpha = 0.75f), Offset(tankLeft + 6f, tankTop + tankH - 6f - fillH), Size(tankW - 12f, fillH), CornerRadius(18f))
                             drawRoundRect(Color(0xFF94A3B8), Offset(tankLeft, tankTop), Size(tankW, tankH), CornerRadius(24f), style = Stroke(3f))
+                            if (anyBuzzerActive) {
+                                drawCircle(Color(0xAAEF4444), 22f, Offset(tankLeft + tankW + 40f, tankTop + tankH * 0.5f), style = Stroke(4f))
+                            }
                         }
                     }
                 }
@@ -1466,8 +1572,10 @@ fun MotionTestArena(
                     mode == ArenaVehicleMode.HELICOPTER -> "Heli: ${(heliThrottlePct * 100).roundToInt()}% • ${rotorRpm.roundToInt()} RPM • Alt:${"%.1f".format(heliAltMeters)}m"
                     mode == ArenaVehicleMode.ARM -> "Servo: ${(servoAngle ?: 90f).roundToInt()}° • Stepper: ${stepperAngle.roundToInt()}°"
                     else -> {
-                        val lvl = diagram.parts.firstOrNull { it.type == ComponentType.AIR_PRESSURE_MPS20N }?.let { componentInputs[it.id]?.analogLevel } ?: 0.5f
-                        "Pressure: ${(lvl * 400f).roundToInt()} kPa • Pump: ${if (anyRelayOn) "ON" else "OFF"}"
+                        val lvl = pressurePart?.let { componentInputs[it.id]?.analogLevel } ?: 0.5f
+                        val maxKpa = if (pressurePart?.type == ComponentType.POTENTIOMETER) 450f else 400f
+                        val alarmTag = if (anyBuzzerActive) "ALARM: BUZZER ON" else if (anyRelayOn) "Pump: ON" else "Standby"
+                        "Pressure: ${(lvl * maxKpa).roundToInt()} kPa • $alarmTag"
                     }
                 }
                 Text(
@@ -1520,6 +1628,54 @@ fun MotionTestArena(
                         HoldControlPadButton("▼") { holdBack = it }
                     }
                     HoldControlPadButton("▶") { holdRight = it }
+                }
+            }
+
+            if (mode == ArenaVehicleMode.AIR_TANK && pressurePart != null && onUpdatePartInput != null) {
+                val curInput = componentInputs[pressurePart.id] ?: ComponentInputState()
+                val maxKpa = if (pressurePart.type == ComponentType.POTENTIOMETER) 450f else 400f
+                Surface(
+                    color = Color(0xDD0F172A),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color(0xFF334155)),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.width(150.dp)) {
+                            Text(
+                                text = "Air: ${(curInput.analogLevel * maxKpa).roundToInt()} kPa",
+                                color = Color(0xFF38BDF8),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Slider(
+                                value = curInput.analogLevel,
+                                onValueChange = { onUpdatePartInput(pressurePart.id, curInput.copy(analogLevel = it)) },
+                                modifier = Modifier.height(22.dp)
+                            )
+                        }
+                        Surface(
+                            onClick = { onUpdatePartInput(pressurePart.id, curInput.copy(airLeak = !curInput.airLeak)) },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (curInput.airLeak) Color(0xFFEF4444) else Color(0xFF1E293B),
+                            border = BorderStroke(1.dp, if (curInput.airLeak) Color(0xFFFCA5A5) else Color(0xFF475569))
+                        ) {
+                            Text(
+                                text = if (curInput.airLeak) "Leak:ON" else "Air Leak",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
                 }
             }
 
