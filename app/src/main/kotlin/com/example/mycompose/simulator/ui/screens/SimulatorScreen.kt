@@ -218,11 +218,18 @@ fun SimulatorScreen(
     var currentPyRuntime by remember { mutableStateOf<MicroPythonRuntime?>(null) }
     var currentHardware by remember { mutableStateOf<HardwareBridge?>(null) }
 
-    // Continuous real-time piezo buzzer + air hiss + DC motor gear + rotor AudioTrack synthesizer
-    val activeBuzzerFreq = if (runState == SimRunState.RUNNING && soundEnabled) {
+    // Continuous real-time piezo buzzer + arena proximity radar + air hiss + DC motor gear + rotor AudioTrack synthesizer
+    var arenaBeepHz by remember { mutableStateOf(0) }
+    LaunchedEffect(activeTab) {
+        if (activeTab != SimMainTab.ARENA) arenaBeepHz = 0
+    }
+    val circuitBuzzerFreq = if (runState == SimRunState.RUNNING && soundEnabled) {
         snapshot.outputs.values.firstOrNull { it.buzzerActive }?.let {
             if (it.buzzerFreqHz > 0) it.buzzerFreqHz else 1000
         } ?: 0
+    } else 0
+    val activeBuzzerFreq = if (soundEnabled) {
+        maxOf(circuitBuzzerFreq, if (activeTab == SimMainTab.ARENA) arenaBeepHz else 0)
     } else 0
     val activeAirFlowLevel = if (runState == SimRunState.RUNNING && soundEnabled) {
         snapshot.outputs.values.firstOrNull { it.airFlowActive }?.airFlowLevel ?: 0f
@@ -821,6 +828,7 @@ fun SimulatorScreen(
                         componentInputs[partId] = cur.copy(distanceCm = distCm)
                     }
                 },
+                onProximityBeep = { hz -> arenaBeepHz = hz },
                 onStartSim = { startSimulation() },
                 onStopSim = { stopSimulation() },
                 modifier = Modifier.weight(1f)
